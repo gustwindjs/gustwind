@@ -80,8 +80,11 @@ called with a component props object, foreach input is exposed through
 `props.value`; utilities that support migrated Deno projects can accept either a
 raw string or `{ value: string }`.
 
-Rendered htmlisp component children are passed as trusted raw HTML wrappers, not
-plain strings. The wrapper shape is `{ __htmlispRaw: true, value: string }`.
+HTMLisp string components receive rendered children as trusted HTML wrappers.
+Starting with Gustwind 1.0 candidates, HTMLisp escapes ordinary strings by
+default. Use `raw` from `gustwind/htmlisp` for trusted HTML, including sanitized
+Markdown output. Construct wrappers with `raw` after validating any serialized
+input; JSON round trips discard their trusted status.
 Utilities that need text or markup can use `unwrapRawHtml` to accept both raw
 wrappers and plain values:
 

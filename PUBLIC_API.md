@@ -155,7 +155,9 @@ pending a review of external usage.
 
 The current `gustwind/htmlisp` and standalone `htmlisp` entry points expose
 the same runtime names. This policy applies to the Gustwind exports;
-standalone releases need separate compatibility checks under S07.
+each package enables escaping by default at its own 1.0 candidate. See the
+[migration guide](htmlisp/README.md#migrating-to-10) for trusted HTML and
+the explicit compatibility override.
 
 - **Stable:** `htmlispToHTML`, `htmlispToHTMLSync`, `raw`, `isRawHtml`,
   `unwrapRawHtml`, plus `gustwind/htmlisp/htmlispToHTMLSync`. Support

@@ -18,9 +18,10 @@ function node(args, directory = cwd) {
 
 try {
   const archives = [];
-  const packages = await Promise.all(["gustwind", "htmlisp"].map((name) => releaseInfo(name)));
-  for (const { name, directory } of packages) {
-    node(["scripts/build-npm-package.mjs", name], root);
+  const override = process.argv.includes("--candidate") ? "1.0.0-rc.1" : undefined;
+  const packages = await Promise.all(["gustwind", "htmlisp"].map((name) => releaseInfo(name, override)));
+  for (const { name, directory, version } of packages) {
+    node(["scripts/build-npm-package.mjs", name, version], root);
     const [packed] = JSON.parse(node([npm, "pack", "--json", "--pack-destination", cwd],
       path.join(root, directory)));
     archives.push(`./${packed.filename}`);
@@ -55,7 +56,7 @@ try {
     "--module", "NodeNext", "--target", "ES2024", "--noEmit", "consumer.mts"]);
   node(["consumer.mts"]);
   await copyFile(new URL("./htmlisp-conformance.mjs", import.meta.url), path.join(cwd, "htmlisp-conformance.mjs"));
-  console.log(node(["htmlisp-conformance.mjs"]).trim());
+  console.log(node(["htmlisp-conformance.mjs", ...packages.map(({ version }) => version)]).trim());
   assert.match(await readFile(path.join(cwd, "dist/index.html"), "utf8"), /Installed site/);
   const version = node([npm, "exec", "--offline", "--", "gustwind", "--version"]);
   assert.ok(version.includes(`gustwind@${packages[0].version}`), version);

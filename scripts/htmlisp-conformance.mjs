@@ -9,7 +9,23 @@ assert.ok(block, "Missing executable examples in the installed HTMLisp guide");
 const examples = JSON.parse(block[1]);
 assert.ok(examples.length > 0);
 
-for (const { htmlispToHTML: render, htmlispToHTMLSync: sync } of [standalone, bundled]) {
+const [gustwindVersion, htmlispVersion] = process.argv.slice(2);
+for (const [api, version] of [[standalone, htmlispVersion], [bundled, gustwindVersion]]) {
+  const { htmlispToHTML: render, htmlispToHTMLSync: sync } = api;
+  const escaped = !version.startsWith("0.");
+  const message = '<i>"A&B"</i>';
+  const safe = "&lt;i&gt;&quot;A&amp;B&quot;&lt;/i&gt;";
+  const htmlInput = '<p &title="message" &children="message"></p>';
+  for (const renderer of [render, sync]) {
+    for (const escapeByDefault of [undefined, true, false]) {
+      const text = (escapeByDefault ?? escaped) ? safe : message;
+      assert.equal(await renderer({ htmlInput, context: { message }, renderOptions: { escapeByDefault } }),
+        `<p title="${text}">${text}</p>`);
+    }
+    assert.equal(await renderer({ htmlInput: '<p &children="message"></p>',
+      context: { message: standalone.raw(message) } }), `<p>${message}</p>`);
+  }
+  if (escaped) assert.equal(api.isRawHtml(JSON.parse(JSON.stringify(api.raw(message)))), false);
   for (const { input, output } of examples) {
     assert.equal(sync(structuredClone(input)), output, input.htmlInput);
     assert.equal(await render(structuredClone(input)), output, input.htmlInput);

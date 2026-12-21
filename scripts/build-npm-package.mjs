@@ -244,6 +244,7 @@ await build({
   absWorkingDir: rootDirectory,
   bundle: true,
   define: {
+    __HTMLISP_V1__: String(!version.startsWith("0.")),
     "process.env.GUSTWIND_VERSION": JSON.stringify(version),
   },
   entryPoints: target.entryPoints,
@@ -262,6 +263,7 @@ if (target.cliEntryPoint) {
     },
     bundle: true,
     define: {
+      __HTMLISP_V1__: String(!version.startsWith("0.")),
       "process.env.GUSTWIND_VERSION": JSON.stringify(version),
     },
     entryPoints: [target.cliEntryPoint],

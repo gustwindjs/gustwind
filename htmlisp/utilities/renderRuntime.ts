@@ -7,6 +7,7 @@ import {
 import type { Context } from "../types.ts";
 import type { HtmlispRenderOptions } from "../types.ts";
 import { isRawHtml } from "./rawHtml.ts";
+import { escapedByDefault } from "./defaults.ts";
 
 function escapeHTML(value: string) {
   return value
@@ -75,7 +76,7 @@ function renderEscapedValue(
 
   const rendered = String(value);
 
-  return renderOptions?.escapeByDefault ? escapeHTML(rendered) : rendered;
+  return (renderOptions?.escapeByDefault ?? escapedByDefault) ? escapeHTML(rendered) : rendered;
 }
 
 export {

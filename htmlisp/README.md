@@ -12,7 +12,7 @@ I've listed the main features below:
 * Visibility control - hiding entire portions of markup is possible
 * `fragment` and `noop` helpers - for cases where you want logic or composition without emitting a parent element
 * Structured attributes through `&attrs`
-* Optional escaped-by-default output with explicit raw HTML
+* Escaped output with explicit trusted HTML
 * `eval` free - to support execution in environments without support for JavaScript `eval` the solution does not rely on `eval`
 
 ## Compatibility
@@ -81,8 +81,11 @@ The Lisp-style form remains fully supported and is still useful when you want ut
 
 ## Escaping And Raw HTML
 
-Escaping is **off by default** in 0.x. When rendering untrusted text, enable
-`escapeByDefault` for text and attribute values:
+### Migrating to 1.0
+
+Starting with 1.0 candidates, both renderers escape text and attribute
+values by default. Each package switches at its own 1.0 release. To preview
+the change in 0.x, enable `escapeByDefault`:
 
 ```ts
 import { htmlispToHTML, raw } from "htmlisp";
@@ -113,6 +116,12 @@ raw("<strong>trusted</strong>");
 ```
 
 `raw` marks a trusted string for direct output. It does not sanitize HTML.
+Review Markdown output, generated HTML and already encoded entities before
+upgrading. Pass ordinary text unescaped so it is encoded exactly once. Wrap
+only trusted markup with `raw` after sanitizing any untrusted content. In 1.0
+JSON data cannot stand in for a trusted wrapper: recheck the string and call
+`raw` after deserialization. For a temporary compatibility override, pass
+`renderOptions: { escapeByDefault: false }` to either rendering function.
 Escaping does not validate URL schemes or make arbitrary templates, script
 contents or function component code safe. Only use trusted templates.
 

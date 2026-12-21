@@ -65,6 +65,8 @@ or link to it. Product decisions below are proposals until agreed.
   `npm run test:installed` runs the five executable examples and checks
   utility, component and error behavior in both renderers of both tarballs.
   `renderErrors_test.ts` covers nested async utilities and thrown errors.
+  `npm run test:installed -- --candidate` verifies the 1.0 escaping default,
+  explicit overrides and trusted markup using local candidate tarballs.
 
 ## Build and development reliability
 
