@@ -7,11 +7,12 @@ or link to it. Product decisions below are proposals until agreed.
 
 ## Release infrastructure
 
-- [ ] **S01 — Restore CI.** The [0.182.0 CI run](https://github.com/gustwindjs/gustwind/actions/runs/50835442296)
+- [x] **S01 — Restore CI.** The [0.182.0 CI run](https://github.com/gustwindjs/gustwind/actions/runs/50835442296)
   failed before any jobs ran. Restored the missing action repository names
   and verified both pins against upstream tags. `actionlint` 1.7.12 and
   `npm run quality:gate` passed locally (632 Node tests, seven browser tests).
-  Remaining: confirm a green GitHub run on a push or pull request.
+  Updated `.nvmrc` to 24.24.0 for cssnano's Node requirement.
+  [GitHub CI passed on Linux at 9054e174](https://github.com/gustwindjs/gustwind/actions/runs/50837192939).
 - [ ] **S02 — Make publication deliberate and recoverable.** The
   [release run](https://github.com/gustwindjs/gustwind/actions/runs/50835442193)
   also failed before any jobs ran. Gustwind 0.182.0 was published manually;
