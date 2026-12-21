@@ -4,4 +4,4 @@
 [build]
   base    = ""
   publish = "build"
-  command = "npm ci && DEBUG=1 node ./gustwind-node/cli.ts --build --output ./build"
+  command = "npm ci && DEBUG=1 node ./gustwind-node/cli.ts --build --cache-archive --output ./build"

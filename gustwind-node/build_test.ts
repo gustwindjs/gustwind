@@ -5,7 +5,45 @@ import { tmpdir } from "node:os";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
 import { buildNode } from "./build.ts";
+import { createIndexCache } from "./indexCache.ts";
+import { runWithTaskLog } from "../utilities/taskLogContext.ts";
 import { CACHE_MANIFEST_PATH } from "../utilities/incrementalBuildCache.ts";
+
+test("index cache replays reads, preserves dates and detects changes and parser upgrades", async () => {
+  const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-index-"));
+  try {
+    const file = path.join(cwd, "post.md");
+    let parses = 0;
+    async function read(version: string) {
+      const cache = createIndexCache(cwd, path.join(cwd, "dist"));
+      const parse = cache.forTasks([]);
+      const { result, tasks } = await runWithTaskLog(() =>
+        parse("post.md", version, (text) => {
+          parses++;
+          return { text, date: new Date(123) };
+        })
+      );
+      assert.deepEqual(tasks, [{ type: "readTextFile", payload: { path: file, type: "" } }]);
+      assert.equal(result.date.getTime(), 123);
+      await cache.save();
+      return result.text;
+    }
+    await writeFile(file, "one");
+    await utimes(file, 1, 1);
+    assert.equal(await read("v1"), "one");
+    assert.equal(await read("v1"), "one");
+    assert.equal(parses, 1);
+    await writeFile(file, "two");
+    await utimes(file, 1, 1);
+    assert.equal(await read("v1"), "two");
+    assert.equal(await read("v2"), "two");
+    assert.equal(parses, 3);
+    await rm(file);
+    await assert.rejects(read("v2"), { code: "ENOENT" });
+  } finally {
+    await rm(cwd, { force: true, recursive: true });
+  }
+});
 
 test("gustwind-node builds a site from path-based plugins", async () => {
   const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-node-build-"));
@@ -718,6 +756,7 @@ export const plugin = {
       outputDirectory,
       pluginDefinitions,
       routeConcurrency: 1,
+      cacheArchive: true,
     });
 
     assert.equal(firstBuild.cacheHits, 0);
@@ -751,13 +790,19 @@ export const plugin = {
     const archive = path.join(outputDirectory, firstManifest.archive.path);
     const original = await readFile(archive);
     await utimes(archive, 1, 1);
-    const rebuild = () => buildNode({ cwd, outputDirectory, pluginDefinitions });
+    const rebuild = () => buildNode({ cwd, outputDirectory, pluginDefinitions, cacheArchive: true });
     assert.equal((await rebuild()).cacheHits, 2);
     assert.equal((await stat(archive)).mtimeMs, 1000);
     await writeFile(archive, "broken");
     assert.equal((await rebuild()).cacheHits, 2);
     assert.deepEqual(await readFile(archive), original);
     await rm(archive);
+    assert.equal((await rebuild()).cacheHits, 2);
+    assert.deepEqual(await readFile(archive), original);
+    const local = await buildNode({ cwd, outputDirectory: "dist-a", pluginDefinitions });
+    assert.equal(local.cacheHits, 2);
+    await assert.rejects(stat(archive), { code: "ENOENT" });
+    assert.equal(JSON.parse(await readFile(path.join(outputDirectory, CACHE_MANIFEST_PATH), "utf8")).archive, undefined);
     assert.equal((await rebuild()).cacheHits, 2);
     assert.deepEqual(await readFile(archive), original);
 
@@ -790,6 +835,9 @@ export const plugin = {
       /home/,
     );
     await readFile(path.join(secondOutputDirectory, CACHE_MANIFEST_PATH), "utf8");
+    await buildNode({ cwd, outputDirectory, pluginDefinitions, incremental: false });
+    await assert.rejects(stat(archive), { code: "ENOENT" });
+    await assert.rejects(stat(path.join(outputDirectory, CACHE_MANIFEST_PATH)), { code: "ENOENT" });
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
@@ -910,6 +958,7 @@ export const plugin = {
       outputDirectory,
       pluginDefinitions,
       routeConcurrency: 1,
+      cacheArchive: true,
     });
 
     const requestedMethods: string[] = [];

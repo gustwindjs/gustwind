@@ -17,6 +17,7 @@ import { createBuildBenchmark } from "../utilities/buildBenchmark.ts";
 import type { validateHtmlDirectory } from "../utilities/htmlValidation.ts";
 import {
   CACHE_MANIFEST_PATH,
+  clearIncrementalBuildCache,
   hashNormalizedDependencyTasks,
   normalizeDependencyTasks,
   readIncrementalBuildCache,
@@ -49,6 +50,7 @@ import {
   removeOutputDirectoryContents,
 } from "./buildOutput.ts";
 import { runTaskQueue, writeRenderedPage } from "./buildRenderOutput.ts";
+import { createIndexCache } from "./indexCache.ts";
 import {
   restoreRouteBuildFromCache,
   updateRouteBuildCache,
@@ -78,6 +80,7 @@ type RendererDependencyInfo = {
 type BuildTask = Extract<Tasks[number], { type: "build" }>;
 type BuildPlugins = Awaited<ReturnType<typeof importPlugins>>["plugins"];
 type BuildNodeOptions = {
+  cacheArchive?: boolean;
   cwd: string;
   outputDirectory: string;
   pluginDefinitions: PluginOptions[];
@@ -192,6 +195,7 @@ async function createBuildNodeRunConfig(
 
   return {
     ...options,
+    outputDirectory: path.resolve(options.cwd, options.outputDirectory),
     cacheFrom,
     collectBenchmark,
     incremental,
@@ -342,7 +346,10 @@ async function prepareBuildOutputDirectory({
   preservesCurrentOutput: boolean;
 }) {
   if (!preservesCurrentOutput) {
-    await removeOutputDirectoryContents(outputDirectory);
+    await Promise.all([
+      removeOutputDirectoryContents(outputDirectory),
+      clearIncrementalBuildCache(outputDirectory),
+    ]);
   }
 
   await mkdir(outputDirectory, { recursive: true });
@@ -361,12 +368,16 @@ async function loadBuildInputs({
   pluginDefinitions: PluginOptions[];
   routeConcurrency: number;
 }, benchmark?: ReturnType<typeof createBuildBenchmark>, buildDiagnostics?: BuildDiagnostics) {
+  const indexCache = incremental ? createIndexCache(cwd, outputDirectory) : undefined;
   const { plugins, router } = await timeBuildPhase(benchmark, "importPlugins", () =>
     importPlugins({
       cwd,
       pluginDefinitions,
       outputDirectory,
-      initLoadApi: initNodeLoadApi,
+      initLoadApi: (tasks) => ({
+        ...initNodeLoadApi(tasks),
+        indexFile: indexCache?.forTasks(tasks),
+      }),
       mode: "production",
     })
   );
@@ -413,6 +424,7 @@ async function loadBuildInputs({
 
   return {
     globalDependencyTasks,
+    indexCache,
     plugins,
     prepareTasks,
     rendererDependencyInfo,
@@ -530,6 +542,9 @@ async function finishNodeBuild({
   );
 
   if (config.incremental) {
+    if (buildInputs.indexCache) {
+      await timeBuildPhase(benchmark, "saveIndexCache", buildInputs.indexCache.save);
+    }
     await timeBuildPhase(
       benchmark,
       "writeIncrementalCache",
@@ -538,6 +553,7 @@ async function finishNodeBuild({
           config.outputDirectory,
           nextIncrementalCacheRoutes,
           config.preservesCurrentOutput ? config.previousCache?.cache : undefined,
+          config.cacheArchive ?? false,
         ),
     );
   }

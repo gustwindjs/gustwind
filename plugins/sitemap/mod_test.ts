@@ -5,6 +5,18 @@ import * as path from "node:path";
 import test from "node:test";
 import { buildSitemapXml, plugin } from "./mod.ts";
 
+test("absolute sitemap output paths are independent of the working directory", async () => {
+  const outputDirectory = await createOutputDirectory({ "about/index.html": "<html></html>" });
+  const api = await plugin.init({
+    cwd: process.cwd(), outputDirectory, options: {},
+  } as Parameters<typeof plugin.init>[0]);
+  const tasks = await api.finishBuild?.({
+    pluginContext: {},
+    send: async () => ({ url: "https://example.com" }),
+  });
+  assert.match(JSON.stringify(tasks), /https:\/\/example.com\/about\//);
+});
+
 test(`plugin declares metadata and writes sitemap output`, async () => {
   const outputDirectory = await createOutputDirectory({
     "index.html": "<html></html>",

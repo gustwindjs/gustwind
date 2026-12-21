@@ -1,11 +1,17 @@
-import getMarkdown from "../transforms/markdownSatteri.ts";
+import type getMarkdown from "../transforms/markdownSatteri.ts";
 import type { DataSourcesApi } from "../../types.ts";
 
 function init({ load, render, renderRaw, renderSync }: DataSourcesApi) {
-  const markdown = getMarkdown({ load, render, renderRaw, renderSync });
+  let markdown: Promise<ReturnType<typeof getMarkdown>> | undefined;
 
   return {
-    processMarkdown: async (input: unknown) => (await markdown(input)).content,
+    async processMarkdown(input: unknown) {
+      markdown ??= import("../transforms/markdownSatteri.ts").then(({ default: create }) =>
+        create({ load, render, renderRaw, renderSync })
+      );
+      const transform = await markdown;
+      return (await transform(input)).content;
+    },
   };
 }
 

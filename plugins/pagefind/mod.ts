@@ -114,7 +114,7 @@ async function indexPagefindDirectory(cwd: string, outputDirectory: string) {
   const index = await createPagefindIndex();
 
   await index.addDirectory({
-    path: path.join(cwd, outputDirectory),
+    path: path.resolve(cwd, outputDirectory),
   });
 
   const { files } = await index.getFiles();

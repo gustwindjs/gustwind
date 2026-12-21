@@ -8,12 +8,13 @@ const root = path.resolve(import.meta.dirname, "..");
 const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-scenarios-"));
 const results: Array<Record<string, string | number>> = [];
 
-async function measure(name: string, count: number, rebuilt: number, incremental = true) {
+async function measure(name: string, count: number, rebuilt: number, incremental = true, archive = false) {
   const start = performance.now();
   execFileSync(process.execPath, [
     path.join(root, "gustwind-node/cli.ts"),
     "--benchmark", "--output", "./dist",
     incremental ? "--incremental" : "--no-incremental",
+    ...(archive ? ["--cache-archive"] : []),
   ], { cwd });
   const wallMs = performance.now() - start;
   const report = JSON.parse(await readFile(path.join(cwd, "benchmark-results.json"), "utf8"));
@@ -74,16 +75,24 @@ async function collections() {
     unrelated: { layout: "First" },
   }));
   await writeFile(path.join(cwd, "articles.ts"), `
+import { writeFile } from "node:fs/promises";
 export function init({ load }) {
   let calls = 0;
+  let parsed = 0;
   const files = () => load.dir({ path: "./articles", extension: ".txt", type: "articles" });
   return {
     async count() { return String((await files()).length); },
     async index() {
       if (++calls > 1) throw Error("Repeated collection expansion");
-      return Promise.all((await files()).map(async ({ name, path }) => ({
-        slug: name.slice(0, -4), content: await load.textFile(path)
+      const entries = await Promise.all((await files()).map(async ({ name, path }) => ({
+        slug: name.slice(0, -4),
+        content: await load.indexFile(path, "article:v1", text => {
+          parsed++;
+          return text;
+        })
       })));
+      await writeFile("parsed.txt", String(parsed));
+      return entries;
     },
     article(post) {
       // Only the first article reads the shared collection.
@@ -93,14 +102,16 @@ export function init({ load }) {
     }
   };
 }`);
-  async function check(name: string, count: number, rebuilt: number) {
+  async function check(name: string, count: number, rebuilt: number, expectedParses: number) {
     const { report, result } = await measure(`Collection ${name}`, count + 2, rebuilt);
     const indexCalls = report.dataSourceResults.filter(
       (call: { operation: string }) => call.operation === "index",
     ).length;
     assert.equal(indexCalls, 1);
     const routeBytes = (await stat(path.join(cwd, "dist/routes.json"))).size;
-    Object.assign(result, { indexCalls, routeBytes });
+    const parsed = Number(await readFile(path.join(cwd, "parsed.txt"), "utf8"));
+    assert.equal(parsed, expectedParses, name);
+    Object.assign(result, { indexCalls, routeBytes, parsed });
     return routeBytes;
   }
   await rm(path.join(cwd, "dist"), { recursive: true, force: true });
@@ -111,19 +122,19 @@ export function init({ load }) {
     ));
     if (start === 0 || start === 300) {
       const count = start + 100;
-      sizes.push(await check(String(count), count, start === 0 ? 102 : 302));
+      sizes.push(await check(String(count), count, start === 0 ? 102 : 302, start === 0 ? 100 : 300));
     }
   }
   assert.ok(sizes[1] < sizes[0] * 5, "route manifest grew faster than the collection");
-  await check("warm", 400, 0);
+  await check("warm", 400, 0, 0);
   await writeFile(file(42), "edited body");
-  await check("edit", 400, 2);
+  await check("edit", 400, 2, 1);
   for (const i of [0, 42]) assert.match(await readFile(output(i), "utf8"), /edited body/);
   await writeFile(file(400), "added body");
-  await check("add", 401, 3);
+  await check("add", 401, 3, 1);
   assert.match(await readFile(output(0), "utf8"), /added body/);
   await rm(file(400));
-  await check("delete", 400, 2);
+  await check("delete", 400, 2, 0);
   await assert.rejects(stat(output(400)), { code: "ENOENT" });
   assert.doesNotMatch(await readFile(output(0), "utf8"), /added body/);
 }
@@ -163,6 +174,10 @@ try {
   await fixture(1000);
   await measure("Large fresh", 1000, 1000);
   await measure("Large unchanged", 1000, 0);
+  const archive = path.join(cwd, "dist/.gustwind/build-cache.tar.br");
+  await assert.rejects(stat(archive), { code: "ENOENT" });
+  await measure("Large publish", 1000, 0, true, true);
+  assert.ok((await stat(archive)).size > 0);
   await collections();
   console.table(results);
   await mkdir(path.join(root, "reports"), { recursive: true });

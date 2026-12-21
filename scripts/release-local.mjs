@@ -36,6 +36,7 @@ await mkdir(releaseArtifactsDirectory, { recursive: true });
 
 await runNodeScript("./gustwind-node/cli.ts", [
   "--build",
+  "--cache-archive",
   "--output",
   "./build",
   "--plugins",

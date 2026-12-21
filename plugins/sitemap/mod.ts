@@ -26,7 +26,7 @@ const plugin: Plugin<SitemapPluginOptions> = {
         const sitemapXML = await buildSitemapXml({
           // @ts-expect-error How to type this?
           siteUrl: meta.url,
-          outputDirectory: path.join(cwd, outputDirectory),
+          outputDirectory: path.resolve(cwd, outputDirectory),
           exclude: options.exclude,
           excludeNoindex: options.excludeNoindex,
         });

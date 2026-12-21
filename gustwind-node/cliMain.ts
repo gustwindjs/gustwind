@@ -7,6 +7,7 @@ import { evaluatePluginsDefinition } from "../utilities/evaluatePluginsDefinitio
 import { formatRouteDiagnostics } from "../utilities/buildBenchmark.ts";
 
 type CliArgs = {
+  cacheArchive: boolean;
   benchmark: boolean;
   benchmarkOutput: string;
   build: boolean;
@@ -42,6 +43,7 @@ type CliOptionDefinition =
   | { kind: "port"; missing: string }
   | { kind: "string"; field: StringCliArg; missing: string };
 type BooleanCliArg =
+  | "cacheArchive"
   | "incremental"
   | "develop"
   | "help"
@@ -91,6 +93,7 @@ Options:
   -B, --benchmark      Builds the project and writes benchmark metrics as JSON.
   --benchmark-output   Benchmark output path (default: ./benchmark-results.json).
   -b, --build          Builds the project.
+  --cache-archive      Compress incremental outputs for publishing with the site.
   --cache-from         Previous build directory or published site URL to reuse cached route output from (default: output directory).
   -d, --develop        Runs the Node development server.
   --diagnose-routes    Builds the project and prints the slowest route timings.
@@ -156,7 +159,7 @@ function hasCliAction(args: CliArgs) {
 
 function createCliExecutionContext(args: CliArgs): CliExecutionContext {
   const cwd = process.cwd();
-  const pluginsPath = path.join(cwd, args.plugins);
+  const pluginsPath = path.resolve(cwd, args.plugins);
 
   return {
     args,
@@ -230,6 +233,7 @@ async function runBuild(
   return buildNode({
     cwd,
     cacheFrom: args.cacheFrom || args.output,
+    cacheArchive: args.cacheArchive,
     collectBenchmark,
     incremental: getBuildIncrementalMode(args, collectBenchmark),
     memoizeDataSources: args.memoizeDataSources,
@@ -428,6 +432,7 @@ function createDefaultCliArgs(): CliArgs {
     benchmarkOutput: "./benchmark-results.json",
     build: false,
     cacheFrom: "",
+    cacheArchive: false,
     develop: false,
     diagnoseRoutes: false,
     diagnosticsTop: 5,
@@ -483,6 +488,7 @@ const CLI_OPTION_PARSERS: Record<string, CliOptionDefinition> = {
   "-d": { kind: "boolean", field: "develop" },
   "--develop": { kind: "boolean", field: "develop" },
   "--memoize-data-sources": { kind: "boolean", field: "memoizeDataSources" },
+  "--cache-archive": { kind: "boolean", field: "cacheArchive" },
   "-s": { kind: "boolean", field: "serve" },
   "--serve": { kind: "boolean", field: "serve" },
   "-h": { kind: "boolean", field: "help" },

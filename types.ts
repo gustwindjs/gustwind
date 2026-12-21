@@ -112,6 +112,8 @@ type InitLoadApi = (tasks: Tasks) => LoadApi;
 type LoadApi = {
   // Replay dependency reads for every caller, including concurrent cache hits.
   memoize?<T>(fn: (key: string) => Promise<T>): (key: string) => Promise<T>;
+  // Incremental Node builds only. Use a unique version for each pure parser.
+  indexFile?<T>(path: string, version: string, parse: (text: string) => T | Promise<T>): Promise<T>;
   dir({ path, extension, recursive, type }: {
     path: string;
     type: string;

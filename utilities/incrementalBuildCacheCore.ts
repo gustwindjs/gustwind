@@ -378,25 +378,37 @@ function toRelativeOutputPath(outputDirectory: string, outputPath: string) {
   return path.relative(outputDirectory, outputPath);
 }
 
+async function clearIncrementalBuildCache(outputDirectory: string) {
+  await Promise.all([CACHE_MANIFEST_PATH, CACHE_ARCHIVE_PATH].map((file) =>
+    rm(path.join(outputDirectory, file), { force: true })
+  ));
+}
+
 async function writeIncrementalBuildCache(
   outputDirectory: string,
   routes: Record<string, IncrementalBuildRouteCacheEntry>,
   previous?: IncrementalBuildCache,
+  publishArchive = false,
 ) {
   const cachePath = path.join(outputDirectory, CACHE_MANIFEST_PATH);
   // Only local hits keep the exact previous entry object.
   if (
-    previous && isSupportedCacheArchive(previous.archive) &&
-    previous.archive.path === CACHE_ARCHIVE_PATH &&
+    previous &&
     Object.keys(previous.routes).length === Object.keys(routes).length &&
     Object.entries(routes).every(([url, entry]) => previous.routes[url] === entry) &&
-    await archiveMatches(outputDirectory, previous.archive.hash)
+    (publishArchive
+      ? isSupportedCacheArchive(previous.archive) &&
+        previous.archive.path === CACHE_ARCHIVE_PATH &&
+        await archiveMatches(outputDirectory, previous.archive.hash)
+      : !previous.archive)
   ) return;
 
-  const archive = await writeIncrementalBuildCacheArchive(
-    outputDirectory,
-    getCachedOutputPaths(routes),
-  );
+  const archive = publishArchive
+    ? await writeIncrementalBuildCacheArchive(outputDirectory, getCachedOutputPaths(routes))
+    : undefined;
+  if (!publishArchive) {
+    await rm(path.join(outputDirectory, CACHE_ARCHIVE_PATH), { force: true });
+  }
 
   await mkdir(path.dirname(cachePath), { recursive: true });
   await writeFile(
@@ -1010,6 +1022,7 @@ function isMissingFileError(error: unknown): error is NodeJS.ErrnoException {
 export {
   withDependencyCache,
   CACHE_MANIFEST_PATH,
+  clearIncrementalBuildCache,
   clearCachedOutputs,
   hashDependencyTasks,
   hashNormalizedDependencyTasks,

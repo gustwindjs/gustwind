@@ -1,4 +1,3 @@
-import matter from "gray-matter";
 import type getMarkdown from "./transforms/markdownSatteri.ts";
 import { getMemo } from "../utilities/getMemo.ts";
 import type { DataSourcesApi } from "../types.ts";
@@ -62,7 +61,15 @@ function init({ load, render, renderRaw, renderSync }: DataSourcesApi) {
   async function readHeadmatter(
     path: string,
   ): Promise<MarkdownWithFrontmatter> {
-    const parsedFile = matter(await readMarkdownFile(path));
+    if (load.indexFile) {
+      return load.indexFile(path, "site:gray-matter:v1", (text) => parseFile(path, text));
+    }
+    return parseFile(path, await readMarkdownFile(path));
+  }
+
+  async function parseFile(path: string, text: string): Promise<MarkdownWithFrontmatter> {
+    const { default: matter } = await import("gray-matter");
+    const parsedFile = matter(text);
     if (!Object.keys(parsedFile.data).length) {
       throw new Error(`path ${path} did not contain a headmatter`);
     }
