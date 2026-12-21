@@ -4,14 +4,35 @@ import { parseBoundExpression } from "./parseBoundExpression.ts";
 import { parseForeachExpression } from "./parseForeachExpression.ts";
 import { isComponentTag } from "./astToHTMLShared.ts";
 
+export type Call = {
+  utility: string;
+  parameters: (string | Call)[];
+  leaf: boolean;
+  path?: string[];
+  scope?: string;
+};
+
 type Attribute = {
   key: string;
   literal?: unknown;
-  expression?: Utility;
+  expression?: Call;
   alias?: string;
-  leaf?: boolean;
-  path?: string[];
 };
+
+function prepareCall({ utility, parameters = [] }: Utility): Call {
+  const leaf = parameters.every((p) => typeof p === "string");
+  if (!leaf) {
+    return {
+      utility, leaf,
+      parameters: parameters.map((p) => typeof p === "string" ? p : prepareCall(p)),
+    };
+  }
+  const [first, second] = parameters;
+  const scope = utility === "get" && ["local", "props", "context"].includes(first)
+    ? first : undefined;
+  const path = scope ? second : utility === "resolve" && parameters.length === 1 ? first : undefined;
+  return { utility, parameters, leaf, scope, path: path?.includes(".") ? path.split(".") : undefined };
+}
 
 type Template = {
   source: string;
@@ -89,17 +110,7 @@ export function attributesFor(tag: Element, template?: Template) {
       const loop = name === "&foreach" ? parseForeachExpression(input) : undefined;
       const expression = name === "&foreach" ? loop?.expression : parseBoundExpression(input);
       if (!expression) throw new SyntaxError(`Failed to parse ${input} for attribute ${name}!`);
-      const leaf = expression.parameters?.every((p) => typeof p === "string") ?? true;
-      const params = expression.parameters ?? [];
-      const path = leaf && expression.utility === "resolve" && params.length === 1
-        ? params[0] as string
-        : leaf && expression.utility === "get" && ["local", "props", "context"].includes(params[0] as string)
-        ? params[1] as string | undefined
-        : undefined;
-      attributes.push({
-        key: name.slice(1), expression, alias: loop?.alias,
-        leaf, path: path?.includes(".") ? path.split(".") : undefined,
-      });
+      attributes.push({ key: name.slice(1), expression: prepareCall(expression), alias: loop?.alias });
     } catch (cause) {
       if (!template) throw cause;
       const message = cause instanceof Error ? cause.message : String(cause);

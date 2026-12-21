@@ -2,6 +2,14 @@ import { isObject } from "../../utilities/functional.ts";
 import type { Utilities, Utility } from "../../types.ts";
 import { isRawHtml, unwrapRawHtml } from "./rawHtml.ts";
 
+export function assertSyncResult(value: unknown, kind: string, name: string) {
+  if (value != null && typeof (value as PromiseLike<unknown>).then === "function") {
+    // Observe rejections even though the sync caller gets a usage error.
+    void Promise.resolve(value).catch(() => {});
+    throw new Error(`${kind} "${name}" returned a Promise in sync rendering`);
+  }
+}
+
 function assertUtilities(utilities: Utilities) {
   if (!utilities) {
     throw new Error("applyUtility - No utilities were provided");

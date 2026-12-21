@@ -8,6 +8,7 @@ const cases = [
   ["bindings", card, 3000],
   ["component", "<Card />", 2000],
   ["loop", '<ul &foreach="items as item"><li &children="item.name" /></ul>', 300],
+  ["nested", `<ul &foreach="items as item"><li &children="(concat 'Label: ' (get props item.name) '!' (get props item.name))" /></ul>`, 300],
   ["escaping", '<p &children="description" />', 3000],
   ["unique", "<p>Unique</p>", 1500],
 ];

@@ -1,6 +1,6 @@
 import type { Context, Element, HtmlispRenderOptions } from "../types.ts";
 import { parseExpressions } from "./parseExpressions.ts";
-import { assertSyncResult } from "./applyUtilitySync.ts";
+import { assertSyncResult } from "./applyUtilityShared.ts";
 import { renderElement } from "./renderElement.ts";
 import { renderTextValue } from "./runtime.ts";
 import { escapedByDefault } from "./defaults.ts";

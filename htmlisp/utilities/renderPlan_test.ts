@@ -37,6 +37,19 @@ test("async bindings and siblings run concurrently and keep source order", async
   assert.equal(await output, '<a href="/" title="label">first</a><b>second</b>');
 });
 
+test("nested calls do not replay work when only one argument is asynchronous", async () => {
+  const template = compile(`<p &children="(concat (first) (later) (last))" />`);
+  const calls: string[] = [];
+  const gate = Promise.withResolvers<string>();
+  const result = await template.render({ utilities: {
+    first() { calls.push("first"); return "a"; },
+    later() { calls.push("later"); return gate.promise; },
+    last() { calls.push("last"); gate.resolve("b"); return "c"; },
+  } });
+  assert.equal(result, "<p>abc</p>");
+  assert.deepEqual(calls, ["first", "later", "last"]);
+});
+
 test("malformed bindings identify the attribute and source location", async () => {
   const options = { htmlInput: '<div>\n  <span\n    &children="bad value" />\n</div>' };
   const failure = /&children on <span> at line 3, column 5/;
