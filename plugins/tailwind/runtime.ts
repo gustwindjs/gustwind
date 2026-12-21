@@ -1,11 +1,7 @@
 import { createHash } from "node:crypto";
 import type tailwindCssPlugin from "@tailwindcss/postcss";
 import type { LoadApi, Mode } from "../../types.ts";
-import {
-  persistentAssetExists,
-  readPersistentAssetText,
-  writePersistentAssetText,
-} from "../../utilities/persistentAssetCache.ts";
+import { cachedBinaryAsset } from "../../utilities/persistentAssetCache.ts";
 import { createTailwindCacheKey } from "./content.ts";
 import { runWithTaskLog } from "../../utilities/taskLogContext.ts";
 
@@ -59,33 +55,13 @@ class TailwindRuntime {
     const { cwd } = this.#options;
     const cacheKey = await this.getTailwindCacheKey();
 
-    if (
-      cacheKey &&
-      (await persistentAssetExists(cwd, "tailwind", cacheKey, "compiled.css"))
-    ) {
-      this.#compiledCss = await readPersistentAssetText(
-        cwd,
-        "tailwind",
-        cacheKey,
-        "compiled.css",
-      );
-
-      return this.#compiledCss;
-    }
-
     // Compilation reads are covered by the stylesheet key and emitted CSS name.
     // Avoid adding global page dependencies only on a cache miss.
-    this.#compiledCss = (await runWithTaskLog(() => compileTailwindCss(this.#options))).result;
-
-    if (cacheKey) {
-      await writePersistentAssetText(
-        cwd,
-        "tailwind",
-        cacheKey,
-        "compiled.css",
-        this.#compiledCss,
-      );
-    }
+    const compile = async () => (await runWithTaskLog(() => compileTailwindCss(this.#options))).result;
+    this.#compiledCss = cacheKey
+      ? (await cachedBinaryAsset(cwd, "tailwind", cacheKey, "compiled.css",
+        async () => Buffer.from(await compile()))).toString("utf8")
+      : await compile();
 
     return this.#compiledCss;
   }

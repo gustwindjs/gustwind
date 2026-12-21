@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { LoadApi, PluginParameters, Tasks } from "../types.ts";
 import { getEsbuild, stopEsbuild } from "../utilities/esbuild.ts";
-import { readModuleSource } from "../utilities/moduleSource.ts";
+import { localOnlyModules, readModuleSource } from "../utilities/moduleSource.ts";
 import { memoizeWithTaskLog, recordTask } from "../utilities/taskLogContext.ts";
 
 function initLoadApi(tasks: Tasks): LoadApi {
@@ -147,7 +147,13 @@ async function shouldBundleModule(
     return false;
   }
 
-  return await hasRemoteModuleDependencies(normalizedPath, new Set());
+  const visited = new Set<string>();
+  const remote = await hasRemoteModuleDependencies(normalizedPath, visited);
+  // Only a completed negative scan proves every visited subtree is local,
+  // including cycles. Never share a partially visited root.
+  const local = localOnlyModules();
+  if (local && !remote) for (const file of visited) local.add(file);
+  return remote;
 }
 
 function shouldForceBundleModule(
@@ -258,7 +264,7 @@ async function hasRemoteModuleDependencies(
   modulePath: string,
   visitedPaths: Set<string>,
 ): Promise<boolean> {
-  if (visitedPaths.has(modulePath)) {
+  if (visitedPaths.has(modulePath) || localOnlyModules()?.has(modulePath)) {
     return false;
   }
 

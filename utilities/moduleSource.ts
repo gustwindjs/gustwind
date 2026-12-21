@@ -6,12 +6,17 @@ import type { LoadApi } from "../types.ts";
 // Import scanning and incremental fingerprinting share a build's source snapshot.
 // Never share traversal state: it depends on the root and on cycles.
 const sources = new AsyncLocalStorage<{
+  localOnly: Set<string>;
   cache: Map<string, Promise<ReturnType<typeof describeModule>>>;
   indexFile?: LoadApi["indexFile"];
 }>();
 
 export function withModuleSources<T>(build: () => Promise<T>, indexFile?: LoadApi["indexFile"]) {
-  return sources.run({ cache: new Map(), indexFile }, build);
+  return sources.run({ cache: new Map(), localOnly: new Set(), indexFile }, build);
+}
+
+export function localOnlyModules() {
+  return sources.getStore()?.localOnly;
 }
 
 export function readModuleSource(path: string) {
@@ -26,17 +31,19 @@ export function readModuleSource(path: string) {
 async function parseModule(path: string) {
   const index = sources.getStore()?.indexFile;
   return index
-    ? index(path, "gustwind:module:v1", describeModule)
-    : describeModule(await readFile(path, "utf8"));
+    ? index(path, "gustwind:module:v2", (source) => describeModule(source, path))
+    : describeModule(await readFile(path, "utf8"), path);
 }
 
-function describeModule(source: string) {
+function describeModule(source: string, path: string) {
   const specifiers = new Set<string>();
   const staticImportPattern =
     /(?:import|export)\s+(?:type\s+)?(?:[\s\w{},*$]*?\s+from\s+)?["']([^"']+)["']/g;
   const dynamicImportPattern = /import\(\s*["']([^"']+)["']\s*\)/g;
 
-  for (const pattern of [staticImportPattern, dynamicImportPattern]) {
+  const patterns = [staticImportPattern, dynamicImportPattern];
+  if (path.endsWith(".cjs")) patterns.push(/\brequire\(\s*["']([^"']+)["']\s*\)/g);
+  for (const pattern of patterns) {
     for (const match of source.matchAll(pattern)) {
       if (match[1]) specifiers.add(match[1]);
     }

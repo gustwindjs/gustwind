@@ -55,6 +55,7 @@ async function restoreRouteBuildFromCache({
         incrementalCacheSource,
         outputDirectory,
         previousRouteCache.outputPaths,
+        previousRouteCache.outputMetadata,
       );
       nextIncrementalCacheRoutes[url] = await validateCachedOutputs(
         outputDirectory, previousRouteCache, incrementalCacheSource,

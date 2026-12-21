@@ -2,7 +2,8 @@ import * as path from "node:path";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cachedBinaryAsset } from "../utilities/persistentAssetCache.ts";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import { plugin as metaPlugin } from "../plugins/meta/mod.ts";
@@ -389,6 +390,25 @@ test("gustwind tailwind plugin reuses compiled css across cold plugin instances"
   }
 });
 
+test("binary assets recover from changed bytes and missing checksums", async (t) => {
+  const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-binary-"));
+  t.after(() => rm(cwd, { force: true, recursive: true }));
+  let calls = 0;
+  const get = () => cachedBinaryAsset(cwd, "og", "key", "og.png", async () => {
+    calls++;
+    return Buffer.from([255, 0, 1]);
+  });
+  const file = path.join(cwd, ".gustwind/persistent-assets/og/key/og.png");
+  const original = await get();
+  assert.deepEqual(await get(), original);
+  assert.equal(calls, 1);
+  await writeFile(file, Buffer.alloc(3));
+  assert.deepEqual(await get(), original);
+  await rm(`${file}.sha256`);
+  assert.deepEqual(await get(), original);
+  assert.equal(calls, 3);
+});
+
 test("gustwind tailwind plugin invalidates persistent css when content files change", async () => {
   const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-tailwind-content-cache-"));
 
@@ -463,6 +483,10 @@ test("gustwind tailwind plugin invalidates persistent css when content files cha
     );
 
     const firstBuild = await compileTailwind();
+    const root = path.join(cwd, ".gustwind/persistent-assets/tailwind");
+    await writeFile(path.join(root, (await readdir(root))[0], "compiled.css"), "broken");
+    assert.deepEqual(await compileTailwind(), firstBuild);
+    assert.equal((await compileTailwind()).textFileReads, 0);
 
     await writeFile(
       path.join(cwd, "site", "layouts", "index.html"),

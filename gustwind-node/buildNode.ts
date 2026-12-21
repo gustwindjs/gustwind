@@ -33,7 +33,7 @@ import {
 import { isDebugEnabled } from "../utilities/runtime.ts";
 import { runWithTaskLog } from "../utilities/taskLogContext.ts";
 import { withModuleSources } from "../utilities/moduleSource.ts";
-import { mapWithConcurrency, runWithConcurrency } from "../utilities/concurrency.ts";
+import { runWithConcurrency } from "../utilities/concurrency.ts";
 import type {
   BuildDiagnostics,
   MatchRoute,
@@ -65,6 +65,7 @@ import {
 
 const DEBUG = isDebugEnabled();
 type BuildNodeResult = {
+  setupTimingsMs?: Record<string, number>;
   benchmark?: BuildBenchmark;
   cacheFrom?: string;
   cacheHits?: number;
@@ -181,21 +182,41 @@ type BuildRouteOutputOptions = {
 };
 
 async function buildNode(options: BuildNodeOptions): Promise<BuildNodeResult> {
+  const start = performance.now();
   const config = await createBuildNodeRunConfig(options);
+  const configured = performance.now();
   const releaseBuildLock = await acquireBuildLock(config.outputDirectory);
+  const locked = performance.now();
+  let started = locked;
+  let result: BuildNodeResult;
+  const run = () => {
+    started = performance.now();
+    return runNodeBuild(config);
+  };
+  let cleanup: number;
 
   try {
-    return config.indexCache
+    result = config.indexCache
       ? await withDependencyCache(
-        () => withGeneratedAssets(config.indexCache!, () => runNodeBuild(config)),
+        () => withGeneratedAssets(config.indexCache!, run),
         config.indexCache.digests, config.indexCache.forTasks(),
         config.indexCache?.rememberOutput,
       )
-      : await withModuleSources(() => runNodeBuild(config));
+      : await withModuleSources(run);
   } finally {
+    cleanup = performance.now();
     await releaseBuildLock();
     await stopModuleBundler();
   }
+  if (config.collectBenchmark) {
+    result.setupTimingsMs = {
+      configurationAndCacheDiscovery: configured - start,
+      outputLock: locked - configured,
+      privateIndex: started - locked,
+      cleanup: performance.now() - cleanup,
+    };
+  }
+  return result;
 }
 
 async function createBuildNodeRunConfig(
@@ -816,23 +837,31 @@ async function runBuildTasks({
   }
   try {
     if (closeArchive) {
-      // Sample only a bounded prefix. Reuse the plans so even stateful
-      // matches run exactly once, including with a single route worker.
-      const sample: (Plan | undefined)[] = [];
+      // Spread the sample across the site so adjacent pages sharing a
+      // layout don't dominate. Reuse each match exactly once.
+      const sample = new Map<number, Plan>();
       if (incrementalCacheSource?.kind === "http" && incrementalCache &&
         Object.keys(incrementalCache.routes).length >= 32) {
-        const plans = await mapWithConcurrency(tasks.slice(0, 8), routeConcurrency, prepare);
-        sample.push(...plans);
-        if (plans.filter((plan) => plan.eligible).length <= 1) {
-          incrementalCacheSource.individualBudget = 4;
+        const count = Math.min(tasks.length, 8);
+        const indices = Array.from({ length: count }, (_, i) =>
+          Math.floor(i * (tasks.length - 1) / Math.max(1, count - 1))
+        );
+        await runWithConcurrency(indices, routeConcurrency, async (i) => {
+          sample.set(i, await prepare(tasks[i]));
+        });
+        const hits = [...sample.values()].filter((plan) => plan.eligible).length;
+        if (hits <= 2) {
+          incrementalCacheSource.individualBudget = {
+            requests: 8, bytes: incrementalCache.archive?.size ?? Infinity,
+          };
         }
       }
       // Drain in-flight readers before closing the shared temporary file.
       let failure: { error: unknown } | undefined;
       await runWithConcurrency(tasks, routeConcurrency, async (task, i) => {
         if (failure) return;
-        const plan = sample[i];
-        if (plan) sample[i] = undefined;
+        const plan = sample.get(i);
+        sample.delete(i);
         try { await run(task, plan); } catch (error) { failure ??= { error }; }
       });
       if (failure) throw failure.error;

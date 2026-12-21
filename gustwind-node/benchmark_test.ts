@@ -195,6 +195,10 @@ export const plugin = {
     const warm = JSON.parse(await readFile(path.join(cwd, "bench.json"), "utf8"));
     assert.equal(warm.routesBuilt, 0);
     assert.equal(warm.cacheHits, 1);
+    for (const name of ["processToMain", "parseAndDispatch", "buildImport", "pluginConfiguration",
+      "configurationAndCacheDiscovery", "outputLock", "privateIndex", "cleanup", "processToReport"]) {
+      assert.ok(warm.cliTimingsMs[name] >= 0, name);
+    }
     assert.ok(warm.phaseSummary.some(({ name }: { name: string }) => name === "writeIncrementalCache"));
     assert.match(logs.join("\n"), /Benchmarked 1 routes/);
     assert.match(logs.join("\n"), /Results written to/);

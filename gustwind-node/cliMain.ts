@@ -66,6 +66,7 @@ type CloseableServer = {
   url: string;
 };
 type CliExecutionContext = {
+  timings?: Record<string, number>;
   args: CliArgs;
   cwd: string;
   pluginsPath: string;
@@ -119,6 +120,7 @@ Options:
 }
 
 async function main(cliArgs: string[]): Promise<number> {
+  const entry = performance.now();
   const args = parseArgs(cliArgs);
 
   const immediateResult = runImmediateCommand(args);
@@ -128,6 +130,7 @@ async function main(cliArgs: string[]): Promise<number> {
   }
 
   const cliContext = createCliExecutionContext(args);
+  if (args.benchmark) cliContext.timings = { processToMain: entry };
   const command = getCliCommand(args);
 
   return command.run(cliContext);
@@ -225,11 +228,18 @@ async function runValidateOnly({ args, cwd }: CliExecutionContext) {
 }
 
 async function runBuild(
-  { args, cwd, readPluginDefinitions }: CliExecutionContext,
+  { args, cwd, readPluginDefinitions, timings }: CliExecutionContext,
 ) {
+  const start = performance.now();
+  if (timings) timings.parseAndDispatch = start - timings.processToMain;
+  async function measure<T>(name: string, pending: Promise<T>) {
+    const result = await pending;
+    if (timings) timings[name] = performance.now() - start;
+    return result;
+  }
   const [{ buildNode }, evaluatedPluginsDefinition] = await Promise.all([
-    import("./build.ts"),
-    readPluginDefinitions(),
+    measure("buildImport", import("./build.ts")),
+    measure("pluginConfiguration", readPluginDefinitions()),
   ]);
   const collectBenchmark = args.benchmark || args.diagnoseRoutes;
 
@@ -361,7 +371,7 @@ function createBuildSummaryMessage(args: CliArgs, buildResult: BuildResult) {
 }
 
 async function writeBenchmarkResult(
-  { args, cwd }: CliExecutionContext,
+  { args, cwd, timings }: CliExecutionContext,
   buildResult: BuildResult,
 ) {
   if (args.benchmark && buildResult?.benchmark) {
@@ -371,6 +381,9 @@ async function writeBenchmarkResult(
       benchmarkOutputPath,
       JSON.stringify({
         ...buildResult.benchmark,
+        cliTimingsMs: Object.fromEntries(Object.entries({
+          ...timings, ...buildResult.setupTimingsMs, processToReport: performance.now(),
+        }).map(([name, value]) => [name, Number(value.toFixed(3))])),
         cacheHits: buildResult.cacheHits,
       }, null, 2) + "\n",
     );

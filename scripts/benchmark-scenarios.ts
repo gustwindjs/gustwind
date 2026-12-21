@@ -53,13 +53,19 @@ export const plugin = {
 
 async function remoteRestore(archive: Buffer) {
   const manifest = await readFile(path.join(cwd, "dist/.gustwind/build-cache.json"));
+  let published = manifest;
   const first = await readFile(path.join(cwd, "dist/page-0/index.html"));
+  const cluster = new Map<string, Buffer>();
+  for (let i = 0; i < 4; i++) {
+    const name = `/page-${i}/index.html`;
+    cluster.set(name, await readFile(path.join(cwd, "dist", name)));
+  }
   const requests: string[] = [];
   const server = createServer((request, response) => {
     requests.push(request.url ?? "");
-    if (request.url === "/.gustwind/build-cache.json") response.end(manifest);
+    if (request.url === "/.gustwind/build-cache.json") response.end(published);
     else if (request.url === "/.gustwind/build-cache.tar.br") response.end(archive);
-    else if (request.url === "/page-0/index.html") response.end(first);
+    else if (request.url && cluster.has(request.url)) response.end(cluster.get(request.url));
     else response.writeHead(404).end();
   });
   server.listen(0, "127.0.0.1");
@@ -102,6 +108,32 @@ async function remoteRestore(archive: Buffer) {
       peakRssMB: Math.round(sparse.peakMemoryRssBytes / 1e6),
     });
     await writeFile(page, source);
+    const partial = JSON.parse(manifest.toString());
+    assert.equal(partial.archive.size, archive.length);
+    for (const [url, entry] of Object.entries<{ fingerprint: string }>(partial.routes)) {
+      if (!cluster.has(`${url}index.html`)) entry.fingerprint = "stale";
+    }
+    for (const limited of [false, true]) {
+      requests.length = 0;
+      if (limited) partial.archive.size = 1;
+      published = Buffer.from(JSON.stringify(partial));
+      const start = performance.now();
+      await promisify(execFile)(process.execPath, [
+        path.join(root, "gustwind-node/cli.ts"), "--benchmark", "--output", "./cluster",
+        "--incremental", "--cache-from", `http://127.0.0.1:${address.port}`,
+      ], { cwd });
+      const report = JSON.parse(await readFile(path.join(cwd, "benchmark-results.json"), "utf8"));
+      assert.equal(report.cacheHits, 4);
+      assert.deepEqual(requests.sort(), ["/.gustwind/build-cache.json",
+        ...(limited ? ["/.gustwind/build-cache.tar.br"] : cluster.keys())].sort());
+      results.push({
+        name: limited ? "HTTP byte budget" : "Clustered HTTP hits",
+        wallMs: Math.round(performance.now() - start), buildMs: report.totalDurationMs,
+        rebuilt: report.routesBuilt, reused: report.cacheHits,
+        peakRssMB: Math.round(report.peakMemoryRssBytes / 1e6),
+      });
+    }
+    published = manifest;
     requests.length = 0;
     const shared = path.join(cwd, "components/Shared.html");
     const original = await readFile(shared);

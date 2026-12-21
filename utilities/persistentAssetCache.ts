@@ -23,13 +23,22 @@ async function cachedBinaryAsset(
 ) {
   const target = getPersistentAssetPath(cwd, namespace, key, file);
   try {
-    return await readFile(target);
+    const [data, expected] = await Promise.all([
+      readFile(target), readFile(`${target}.sha256`, "utf8"),
+    ]);
+    if (digest(data) === expected) return data;
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
 
   const data = await generate();
   await mkdir(path.dirname(target), { recursive: true });
+  await publish(target, data);
+  await publish(`${target}.sha256`, digest(data));
+  return data;
+}
+
+async function publish(target: string, data: Buffer | string) {
   const temporary = `${target}.${randomUUID()}`;
   try {
     await writeFile(temporary, data);
@@ -37,33 +46,6 @@ async function cachedBinaryAsset(
   } finally {
     await rm(temporary, { force: true });
   }
-  return data;
-}
-
-async function persistentAssetExists(
-  cwd: string,
-  namespace: string,
-  key: string,
-  relativePath: string,
-) {
-  try {
-    await stat(getPersistentAssetPath(cwd, namespace, key, relativePath));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function readPersistentAssetText(
-  cwd: string,
-  namespace: string,
-  key: string,
-  relativePath: string,
-) {
-  return await readFile(
-    getPersistentAssetPath(cwd, namespace, key, relativePath),
-    "utf8",
-  );
 }
 
 type Integrity = Record<string, { stamp: string; digest: string }>;
@@ -126,19 +108,6 @@ async function restorePersistentAssets(
   return true;
 }
 
-async function writePersistentAssetText(
-  cwd: string,
-  namespace: string,
-  key: string,
-  relativePath: string,
-  contents: string,
-) {
-  const targetPath = getPersistentAssetPath(cwd, namespace, key, relativePath);
-
-  await mkdir(path.dirname(targetPath), { recursive: true });
-  await writeFile(targetPath, contents);
-}
-
 async function writePersistentAssets(
   cwd: string,
   namespace: string,
@@ -189,10 +158,7 @@ function normalizeRelativePaths(relativePaths: string[]) {
 
 export {
   cachedBinaryAsset,
-  persistentAssetExists,
   readAssetManifest,
-  readPersistentAssetText,
   restorePersistentAssets,
   writePersistentAssets,
-  writePersistentAssetText,
 };

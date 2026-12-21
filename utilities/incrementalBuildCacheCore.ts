@@ -66,6 +66,7 @@ type CacheManifest = Omit<IncrementalBuildCache, "routes"> & {
 };
 
 type IncrementalBuildCacheArchive = {
+  size?: number;
   format: typeof CACHE_ARCHIVE_FORMAT;
   hash: string;
   path: string;
@@ -78,7 +79,7 @@ type IncrementalBuildCacheSource =
     }
   | {
       readArchive?: (name: string) => Promise<Buffer | undefined>;
-      individualBudget?: number;
+      individualBudget?: { requests: number; bytes: number };
       verified?: Map<string, { stamp: string; digest: string }>;
       kind: "http";
       rootUrl: string;
@@ -397,13 +398,14 @@ async function restoreCachedOutputs(
   cacheSource: IncrementalBuildCacheSource,
   outputDirectory: string,
   outputPaths: string[],
+  metadata: IncrementalBuildRouteCacheEntry["outputMetadata"],
 ) {
   for (const outputPath of outputPaths) {
     if (shouldSkipCacheRestore(cacheSource, outputDirectory)) {
       continue;
     }
 
-    await restoreCachedOutput(cacheSource, outputDirectory, outputPath);
+    await restoreCachedOutput(cacheSource, outputDirectory, outputPath, metadata[outputPath].size);
   }
 }
 
@@ -421,6 +423,7 @@ async function restoreCachedOutput(
   cacheSource: IncrementalBuildCacheSource,
   outputDirectory: string,
   outputPath: string,
+  size: number,
 ) {
   const targetPath = path.join(outputDirectory, outputPath);
 
@@ -433,16 +436,18 @@ async function restoreCachedOutput(
     return;
   }
 
-  if (cacheSource.individualBudget) {
-    cacheSource.individualBudget--;
+  const budget = cacheSource.individualBudget;
+  if (budget && budget.requests > 0 && size < budget.bytes) {
+    budget.requests--;
+    budget.bytes -= size;
     const individual = await fetchCachedOutput(cacheSource, outputPath).catch(() => undefined);
     if (individual) {
       await writeFile(targetPath, individual);
       return;
     }
     // Archive-only deployments cannot serve individual paths.
-    cacheSource.individualBudget = 0;
   }
+  delete cacheSource.individualBudget;
   const data = await cacheSource.readArchive?.(toTarPath(outputPath));
   if (!data) {
     await writeFile(targetPath, await fetchCachedOutput(cacheSource, outputPath));
@@ -591,6 +596,7 @@ async function writeIncrementalBuildCacheArchive(
   return {
     format: CACHE_ARCHIVE_FORMAT,
     hash: digest,
+    size: (await stat(archivePath)).size,
     path: CACHE_ARCHIVE_PATH,
   };
 }

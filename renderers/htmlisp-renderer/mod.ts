@@ -1,5 +1,5 @@
 import * as path from "node:path";
-import { htmlispToHTMLSync } from "../../htmlisp/htmlispToHTMLSync.ts";
+import htmlispToHTMLSync from "./sync.cjs";
 import { raw } from "../../htmlisp/utilities/rawHtml.ts";
 import type { Context, Utilities, Utility } from "../../types.ts";
 import {
