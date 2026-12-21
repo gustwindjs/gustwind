@@ -1,6 +1,7 @@
-# gustwind - Experimental Gustwind API for Node.js
+# Gustwind for Node.js
 
-This is an experimental API meant to be consumed through Node.js. The main use case for now has to do with edge-style and worker-style deployment targets that already support Node.js without an extra compatibility layer.
+Gustwind supports static builds, server rendering and edge deployment.
+These APIs are targeted for stability in 1.0.
 
 The Node path now includes:
 
@@ -15,7 +16,7 @@ The Node development path intentionally favors a simpler Vite full-reload workfl
 ## Install
 
 For strict npm installs, use Node.js 24.15+ on the 24.x line or Node.js 26+.
-See the [proposed 1.x API contract](https://github.com/gustwindjs/gustwind/blob/main/PUBLIC_API.md)
+See the [1.x compatibility policy](https://github.com/gustwindjs/gustwind/blob/main/PUBLIC_API.md)
 for the status of each entry point. The current release is still pre-1.0.
 
 ```bash

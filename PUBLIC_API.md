@@ -1,9 +1,8 @@
-# Gustwind 1.x compatibility proposal
+# Gustwind 1.x compatibility policy
 
-This is the S04 review draft, based on the package builds at `a825b031`.
-Gustwind is still at 0.x. The classifications below describe what we would
-support starting at 1.0. They do not change today's runtime or guarantee
-that every proposed stable feature is ready.
+This inventory records the agreed scope for 1.0, based on the package builds
+at `a825b031`. Gustwind is still at 0.x. The guarantees take effect at 1.0;
+the gaps below must be addressed before the release candidate.
 
 ## What upgrades should preserve
 
@@ -22,13 +21,13 @@ that every proposed stable feature is ready.
 
 Deprecate stable features in the guide, release notes and TypeScript declarations
 where applicable. Include the replacement and a before/after example. Keep the
-old form until the next major **and** for at least six months and two minor
-releases after notice. For urgent security fixes, publish an advisory with
+old form throughout the current major. It may be removed in the next major
+without a minimum time or minor-release count. For urgent security fixes, publish an advisory with
 the affected versions and migration steps alongside the fix.
 
 Both npm packages are ESM and declare Node `>=24`. Gustwind's pinned
 `cssnano@10.2.0` narrows that to `^24.15.0 || >=26.0.0` for strict installs.
-CI uses 24.24.0. Proposed support: test maintained Node 24 and 26 LTS lines,
+CI uses 24.24.0. Support and test maintained Node 24 and 26 LTS lines,
 including the minimum supported patches, on Linux, macOS and Windows. Document
 any platform exclusions before 1.0. Raising a supported runtime minimum is
 a breaking change. Standalone HTMLisp has its own version and support policy.
@@ -65,6 +64,16 @@ internal tooling; they are outside the installed `gustwind` CLI.
   takes `{ filePath, html }`. Preserve the directory result's `filesValidated` and rejection
   or exception on invalid input.
 
+- Server rendering: `initNodeRender`, both `initRender` overloads, `InitLoadApi`,
+  `RenderFn` and its `markup` and `tasks` results.
+- Edge deployment:
+  `createCloudflareManifestSource`, `generateCloudflareManifest`.
+- `gustwind/workers/cloudflare` and its alias `gustwind/cloudflare-worker`:
+  `createCloudflareWorker`, `initRender`, `CloudflareAssetFetcher`,
+  `CloudflareExecutionContext`, `CloudflareWorker`, `CloudflareWorkerContext`,
+  `CloudflareWorkerOptions` including `assetsBinding`, `getRenderContext`,
+  `handleTasks`, `initialPlugins`, `onError`, `render`.
+
 **Experimental:**
 
 - `buildNode` options `cacheFrom`, `cacheArchive`, `bundlePlugins`,
@@ -72,13 +81,6 @@ internal tooling; they are outside the installed `gustwind` CLI.
   `benchmark`; types `BuildBenchmark`, `BuildRouteBenchmark`.
 - `createBuildCache`, `BuildCacheStorage`, `read`, `write`, `compute`,
   `computeAsync`, `finish`. The serialized snapshot is opaque.
-- `initNodeRender`, both `initRender` overloads, `RenderFn`,
-  `createCloudflareManifestSource`, `generateCloudflareManifest`.
-- `gustwind/workers/cloudflare` and its alias `gustwind/cloudflare-worker`:
-  `createCloudflareWorker`, `initRender`, `CloudflareAssetFetcher`,
-  `CloudflareExecutionContext`, `CloudflareWorker`, `CloudflareWorkerContext`,
-  `CloudflareWorkerOptions` including `assetsBinding`, `getRenderContext`,
-  `handleTasks`, `initialPlugins`, `onError`, `render`.
 
 **Internal:** `setupTimingsMs`, `BuildDiagnostics`, `BuildWorkerEvent`,
 `BuildWorkerMessageTypes`, `LoadedPlugin`, `Category`, `ParentCategory`,
@@ -112,9 +114,12 @@ can return the documented tasks below without depending on the worker protocol.
   `Render`, `RenderSync`, `RenderRaw`, `RawHtml`, `Context`, `Props`,
   `Attributes`, `Utilities`, `Utility`, `GlobalUtilities`, `UtilityInitContext`.
 
-**Experimental:** `InitLoadApi`, `LoadApi.memoize`, `LoadApi.indexFile`,
-`MatchRoute.exists`, `Send`, message names, payloads and replies,
-`sendMessages`, `onMessage`, `onTasksRegistered`, `assetFingerprint`,
+- Plugin messaging: `Send`, `sendMessages`, `onMessage`, `onTasksRegistered`
+  and documented message names, payloads and replies. S06 must specify and
+  test delivery order, unknown recipients, errors and reply types.
+
+**Experimental:** `LoadApi.memoize`, `LoadApi.indexFile`,
+`MatchRoute.exists`, `assetFingerprint`,
 `canReuseBeforeMatch`, `usesExpandedRoutes`, `routeExists`, `routeOutputs`.
 The remaining read and worker tasks are internal.
 
@@ -123,22 +128,22 @@ The remaining read and worker tasks are internal.
 Each path below is relative to `gustwind/` and exports `plugin`. The label
 applies to the import and listed options unless a narrower exception follows.
 
-| Path | Proposed status | Options |
+| Path | 1.x status | Options |
 | --- | --- | --- |
 | `routers/config-router` | Stable | `dataSourcesPath`, `routesPath`, `emitAllRoutes` (boolean or `"compact"`); experimental `memoizeDataSources`, `reuseBeforeMatch` |
 | `plugins/htmlisp-renderer` | Stable | `components` entries with `path` and optional `selection`, `globalUtilitiesPath` |
 | `plugins/meta` | Stable | `inputPath`, `meta` |
 | `plugins/copy` | Stable | `inputPath`, `outputPath` |
-| `plugins/script` | Stable | `scripts`, `scriptsPath`; experimental `scriptAssets`, `cacheModules` |
+| `plugins/script` | Stable | `scripts`, `scriptsPath`, `scriptAssets`; experimental `cacheModules` |
 | `plugins/tailwind` | Stable | `cssPath`, `setupPath`, `stableCssPath`; experimental `cacheContent` |
 | `plugins/sitemap` | Stable | `routesOnly`, `exclude`, `excludeNoindex` |
 | `plugins/pagefind` | Stable | `indexInDev`, `writeUiAssets` |
 | `plugins/og` | Stable | `layout`, `output`, `skipExtensions` |
 | `plugins/stats` | Stable | None; report text is internal |
-| `routers/edge-router`, alias `plugins/edge-router` | Experimental | `routes` |
-| `plugins/htmlisp-edge-renderer` | Experimental | `components`, `componentUtilities`, `globalUtilities` |
+| `routers/edge-router`, alias `plugins/edge-router` | Stable | `routes` |
+| `plugins/htmlisp-edge-renderer` | Stable | `components`, `componentUtilities`, `globalUtilities` |
 
-`plugins/script` also exposes experimental `SCRIPT_ASSETS_MANIFEST_PATH`,
+The documented edge deployment uses the stable `plugins/script` exports `SCRIPT_ASSETS_MANIFEST_PATH`,
 `ScriptEntryAsset` and `ScriptEntryAssets`. Treat `deserializeRoutes` on
 `routers/config-router` and `buildSitemapXml` on `plugins/sitemap` as internal
 pending a review of external usage.
@@ -146,7 +151,7 @@ pending a review of external usage.
 ## HTMLisp
 
 The current `gustwind/htmlisp` and standalone `htmlisp` entry points expose
-the same runtime names. The proposal applies to the Gustwind exports;
+the same runtime names. This policy applies to the Gustwind exports;
 standalone releases need separate compatibility checks under S07.
 
 - **Stable:** `htmlispToHTML`, `htmlispToHTMLSync`, `raw`, `isRawHtml`,

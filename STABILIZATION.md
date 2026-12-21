@@ -35,21 +35,23 @@ or link to it. Product decisions below are proposals until agreed.
 
 ## Public contracts
 
-- [ ] **S04 — Inventory the supported surface.** The [1.x compatibility proposal](PUBLIC_API.md)
+- [x] **S04 — Inventory the supported surface.** The [1.x compatibility policy](PUBLIC_API.md)
   classifies the CLI, npm exports, types and plugin options. Checked 22 Gustwind
   paths, the standalone HTMLisp entry and 33 CLI spellings. Declaration gaps
-  are listed for S05–S06. Remaining: agree on the stable scope, runtime support
-  and migration window, then finalize the contract.
+  are listed for S05–S06. SSR, edge adapters and plugin messaging are stable
+  targets. Support Node 24 and 26 LTS. Deprecated APIs may be removed at
+  the next major release.
 - [ ] **S05 — Verify the installed package and types.** Install packed tarballs
   outside the checkout. Compile a strict TypeScript consumer, import every
-  supported subpath and run the installed CLI, Node API and a custom plugin.
+  supported subpath and run the installed CLI, Node API, SSR, edge adapter and a custom plugin.
   Compare the public API with a reviewed baseline in CI. Exercise the supported
   Node versions on Linux, macOS and Windows; document any exclusions.
 - [ ] **S06 — Specify plugin behavior.** Define required versus optional
   dependencies, cycles, duplicate plugin names, route collisions, renderer
   precedence, initialization order, task ordering and cleanup after failures.
   Cover serial and parallel initialization and `afterWrite` in tests. Type
-  messages and replies in `types.ts` so an external plugin can be implemented
+  messages and replies in `types.ts`, specify delivery order, errors and
+  unknown recipients, and verify an external plugin can be implemented
   from the published declarations and guide alone.
 - [ ] **S07 — Specify HTMLisp.** Document expression scope, props, children,
   slots, iteration, conditionals, utility arguments, escaping, trusted HTML
