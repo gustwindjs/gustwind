@@ -366,8 +366,8 @@ async function resolvePluginPath(cwd: string, path: string) {
     return path;
   }
 
-  const { join } = await import("node:path");
-  return join(cwd, path);
+  const { resolve } = await import("node:path");
+  return resolve(cwd, path);
 }
 
 type ImportPluginInput = {
