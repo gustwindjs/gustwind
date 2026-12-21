@@ -2,6 +2,7 @@ import * as path from "node:path";
 import { raw } from "../../htmlisp/utilities/rawHtml.ts";
 import { expandRoutes } from "../utilities/expandRoutes.ts";
 import { flattenRoutes } from "../utilities/flattenRoutes.ts";
+import { serializeRoutes } from "./routeManifest.ts";
 import { matchRoute } from "../utilities/matchRoute.ts";
 import { getDataSourceContext } from "../utilities/getDataSourceContext.ts";
 import { trim } from "../../utilities/string.ts";
@@ -23,10 +24,11 @@ type ConfigRouterOptions = {
   dataSourcesPath: string;
   memoizeDataSources?: boolean;
   routesPath: string;
-  emitAllRoutes: boolean;
+  emitAllRoutes: boolean | "compact";
 };
 type ConfigRouterContext = {
   expandedRoutes?: Routes;
+  production: boolean;
   dataSourceCache?: Map<string, Promise<unknown>>;
   routes: Routes;
   dataSources: DataSources;
@@ -52,6 +54,7 @@ const plugin: Plugin<ConfigRouterOptions, ConfigRouterContext> = {
   init(
     {
       cwd,
+      mode,
       outputDirectory,
       options: { dataSourcesPath, memoizeDataSources, routesPath, emitAllRoutes, reuseBeforeMatch },
       load,
@@ -71,7 +74,8 @@ const plugin: Plugin<ConfigRouterOptions, ConfigRouterContext> = {
     };
 
     return {
-      initPluginContext: () => initConfigRouterContext(services),
+      usesExpandedRoutes: mode === "production",
+      initPluginContext: () => initConfigRouterContext(services, mode === "production"),
       getAllRoutes: ({ buildDiagnostics, pluginContext, routeConcurrency }) =>
         getConfigRouterRoutes({
           buildDiagnostics,
@@ -96,13 +100,14 @@ const plugin: Plugin<ConfigRouterOptions, ConfigRouterContext> = {
   },
 };
 
-async function initConfigRouterContext(services: ConfigRouterServices) {
+async function initConfigRouterContext(services: ConfigRouterServices, production: boolean) {
   const [routes, dataSources] = await Promise.all([
     loadRoutes(services),
     loadDataSources(services),
   ]);
 
   return {
+    production,
     routes,
     dataSources,
     dataSourceCache: services.memoizeDataSources ? new Map() : undefined,
@@ -118,7 +123,7 @@ async function getConfigRouterRoutes(
     pluginContext,
     routeConcurrency,
   }: {
-    emitAllRoutes: boolean;
+    emitAllRoutes: ConfigRouterOptions["emitAllRoutes"];
     buildDiagnostics?: BuildDiagnostics;
     outputDirectory: string;
     pluginContext: ConfigRouterContext;
@@ -131,21 +136,28 @@ async function getConfigRouterRoutes(
     routeConcurrency,
     withPluginDataSourceCache(pluginContext, buildDiagnostics),
   );
-  pluginContext.expandedRoutes = routes;
+  // Match the declared parent layout, not a subtree of generated pages.
+  // Children remain directly addressable in the flattened production map.
+  const declared = flattenRoutes(pluginContext.routes);
+  const flat = { ...routes };
+  for (const [key, route] of Object.entries(declared)) {
+    if (Object.hasOwn(flat, key)) flat[key] = route;
+  }
+  pluginContext.expandedRoutes = flat;
 
   return {
-    routes,
-    tasks: emitAllRoutes ? [createAllRoutesTask(outputDirectory, routes)] : [],
+    routes: pluginContext.production ? flat : routes,
+    tasks: emitAllRoutes ? [createAllRoutesTask(outputDirectory, routes, emitAllRoutes)] : [],
   };
 }
 
-function createAllRoutesTask(outputDirectory: string, routes: Routes) {
+function createAllRoutesTask(outputDirectory: string, routes: Routes, format: true | "compact") {
   return {
     type: "writeTextFile" as const,
     payload: {
       outputDirectory,
       file: "routes.json",
-      data: JSON.stringify(routes),
+      data: format === "compact" ? serializeRoutes(routes) : JSON.stringify(routes),
     },
   };
 }
@@ -155,22 +167,23 @@ async function matchConfigRoute(
   pluginContext: ConfigRouterContext,
   buildDiagnostics?: BuildDiagnostics,
 ) {
-  if (pluginContext.dynamicRoutes.includes(trim(url, "/"))) {
+  const key = trim(url, "/") || "/";
+  if (pluginContext.dynamicRoutes.includes(key)) {
     return;
   }
 
-  const route = await matchRoute(
-    pluginContext.routes,
-    url,
-    pluginContext.dataSources,
-  );
+  const expanded = pluginContext.production && pluginContext.expandedRoutes;
+  const route = expanded
+    ? (Object.hasOwn(expanded, key) ? expanded[key] : undefined)
+    : await matchRoute(pluginContext.routes, url, pluginContext.dataSources);
 
   if (!route) {
     return;
   }
 
+  const parent = observeCollections(route.parentDataSources, buildDiagnostics?.observeCollection);
   const context = await getDataSourceContext(
-    route.parentDataSources,
+    parent,
     route.dataSources,
     pluginContext.dataSources,
     Number.POSITIVE_INFINITY,
@@ -179,8 +192,41 @@ async function matchConfigRoute(
 
   return {
     ...route,
-    context: { ...route.parentDataSources, ...route.context, ...context },
+    ...(parent ? { parentDataSources: parent } : {}),
+    context: { ...parent, ...route.context, ...context },
   };
+}
+
+// Passing an array through context spreads is cheap. Only reading its contents
+// (including length, iteration and enumeration) makes the page a consumer.
+function observeCollections(parent: Route["parentDataSources"], observe?: (key: string) => void) {
+  if (!parent || !observe) return parent;
+  return Object.fromEntries(Object.entries(parent).map(([name, value]) => {
+    if (!Array.isArray(value)) return [name, value];
+    let read = false;
+    function mark() {
+      if (!read) observe!(name);
+      read = true;
+    }
+    return [name, new Proxy(value, {
+      get(target, key, receiver) {
+        if (key !== "then" && key !== "utility") mark();
+        return Reflect.get(target, key, receiver);
+      },
+      has(target, key) {
+        mark();
+        return Reflect.has(target, key);
+      },
+      ownKeys(target) {
+        mark();
+        return Reflect.ownKeys(target);
+      },
+      getOwnPropertyDescriptor(target, key) {
+        mark();
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    })];
+  }));
 }
 
 function withPluginDataSourceCache(
@@ -307,3 +353,4 @@ async function getAllRoutes(
 }
 
 export { plugin };
+export { deserializeRoutes } from "./routeManifest.ts";

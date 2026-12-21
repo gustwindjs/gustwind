@@ -11,7 +11,7 @@
         "dataSourcesPath": "./site/dataSources.ts",
         "reuseBeforeMatch": true,
         "routesPath": "./site/routes.json",
-        "emitAllRoutes": true
+        "emitAllRoutes": "compact"
       }
     },
     {

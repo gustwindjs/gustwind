@@ -20,7 +20,7 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import type { BuildWorkerEvent, Route } from "../types.ts";
 
-const CACHE_SCHEMA_VERSION = 3;
+const CACHE_SCHEMA_VERSION = 4;
 const CACHE_MANIFEST_PATH = path.join(".gustwind", "build-cache.json");
 const CACHE_ARCHIVE_FORMAT = "tar+br";
 const CACHE_ARCHIVE_PATH = path.join(".gustwind", "build-cache.tar.br");
@@ -41,6 +41,7 @@ type DependencyTask = Extract<
 >;
 
 type IncrementalBuildRouteCacheEntry = {
+  reads?: { collections: string[]; links: string[]; matches: string[] };
   dependencyTasks: DependencyTask[];
   fingerprint: string;
   outputPaths: string[];
@@ -123,21 +124,24 @@ async function fetchCacheSourceFile(
 
 const dependencyCache = new AsyncLocalStorage<{
   hashes: Map<string, Promise<string | null>>;
+  collections: WeakMap<object, string>;
 }>();
 
 function withDependencyCache<T>(build: () => Promise<T>) {
-  return withModuleSources(() => dependencyCache.run({ hashes: new Map() }, build));
+  return withModuleSources(() =>
+    dependencyCache.run({ hashes: new Map(), collections: new WeakMap() }, build)
+  );
 }
 
 async function hashDependencyTasks(cwd: string, tasks: DependencyTask[]) {
   return hashNormalizedDependencyTasks(cwd, normalizeDependencyTasks(tasks, cwd));
 }
 
-async function hashNormalizedDependencyTasks(cwd: string, tasks: DependencyTask[]) {
+async function hashNormalizedDependencyTasks(cwd: string, tasks: DependencyTask[], route = false) {
   const hash = createHash("sha256");
 
   for (const task of tasks) {
-    const dependencyHash = await hashDependencyTask(cwd, task);
+    const dependencyHash = await hashDependencyTask(cwd, task, route);
 
     if (!dependencyHash) {
       return null;
@@ -149,17 +153,24 @@ async function hashNormalizedDependencyTasks(cwd: string, tasks: DependencyTask[
   return hash.digest("hex");
 }
 
-async function hashDependencyTask(cwd: string, task: DependencyTask) {
+async function hashDependencyTask(cwd: string, task: DependencyTask, route: boolean) {
   const dependencyPath = resolveDependencyPath(cwd, task.payload.path);
   const hashDependency = dependencyTaskHashers[task.type];
 
   if (!dependencyPath) return null;
   const hashes = dependencyCache.getStore()?.hashes;
-  const key = `${task.type === "loadJSON" ? "readTextFile" : task.type}:${dependencyPath}`;
+  // load.dir exposes names only. Contents read via load.textFile etc. have
+  // independent tasks. Keep the conservative global plugin directory hashes.
+  const listing = route && task.type === "listDirectory" ? task.payload : undefined;
+  const key = listing
+    ? JSON.stringify(["listing", dependencyPath, listing.extension, listing.recursive])
+    : `${task.type === "loadJSON" ? "readTextFile" : task.type}:${dependencyPath}`;
   const cached = hashes?.get(key);
   if (cached) return cached;
 
-  const pending = hashDependency(dependencyPath);
+  const pending = listing
+    ? hashDirectory(dependencyPath, listing)
+    : hashDependency(dependencyPath);
   hashes?.set(key, pending);
   return pending;
 }
@@ -198,14 +209,14 @@ async function hashRouteFingerprint(
   }
 
   // Both freshly collected and persisted route tasks are already canonical.
-  const dependencyFingerprint = await hashNormalizedDependencyTasks(cwd, dependencyTasks);
+  const dependencyFingerprint = await hashNormalizedDependencyTasks(cwd, dependencyTasks, true);
 
   if (!dependencyFingerprint) {
     return null;
   }
 
   return fingerprint(
-    `${globalFingerprint}\n${stableStringify(route)}\n${dependencyFingerprint}`,
+    `${globalFingerprint}\n${stableStringify(route, true)}\n${dependencyFingerprint}`,
   );
 }
 
@@ -676,12 +687,13 @@ function isSafeRelativeOutputPath(outputPath: string) {
 
 async function hashDirectory(
   directoryPath: string | null,
+  listing?: { extension?: string; recursive?: boolean },
 ): Promise<string | null> {
   if (!directoryPath) {
     return null;
   }
 
-  const entries = await collectFiles(directoryPath);
+  const entries = await collectFiles(directoryPath, listing ? !!listing.recursive : true);
 
   if (!entries) {
     return createHash("sha256").update(MISSING_DEPENDENCY_HASH).digest("hex");
@@ -690,8 +702,10 @@ async function hashDirectory(
   const hash = createHash("sha256");
 
   for (const filePath of entries) {
+    if (listing?.extension && !filePath.endsWith(listing.extension)) continue;
     hash.update(path.relative(directoryPath, filePath));
     hash.update("\n");
+    if (listing) continue;
     hash.update(await readFile(filePath));
     hash.update("\n");
   }
@@ -701,6 +715,7 @@ async function hashDirectory(
 
 async function collectFiles(
   directoryPath: string,
+  recursive = true,
 ): Promise<string[] | undefined> {
   const entries = await readDirectoryEntries(directoryPath);
 
@@ -711,6 +726,7 @@ async function collectFiles(
   const files: string[] = [];
 
   for (const entry of entries) {
+    if (!recursive && entry.isDirectory()) continue;
     const entryPath = path.join(directoryPath, entry.name);
     await collectDirectoryEntryFiles(files, entryPath, entry);
   }
@@ -955,12 +971,21 @@ function joinUrl(baseUrl: string, relativePath: string) {
   return `${baseUrl}/${relativePath.replace(/^\/+/, "").replaceAll(path.sep, "/")}`;
 }
 
-function stableStringify(value: unknown): string {
+function stableStringify(value: unknown, shareArrays = false): string {
   if (value === null || typeof value !== "object") {
     return JSON.stringify(value);
   }
 
+  if (value instanceof Date) return JSON.stringify(value);
   if (Array.isArray(value)) {
+    if (shareArrays) {
+      const collections = dependencyCache.getStore()?.collections;
+      const cached = collections?.get(value);
+      if (cached) return cached;
+      const digest = `array:${fingerprint(stableStringify(value))}`;
+      collections?.set(value, digest);
+      return digest;
+    }
     return `[${value.map((item) => stableStringify(item)).join(",")}]`;
   }
 
@@ -968,7 +993,7 @@ function stableStringify(value: unknown): string {
     .sort()
     .map(
       (key) =>
-        `${JSON.stringify(key)}:${stableStringify((value as Record<string, unknown>)[key])}`,
+        `${JSON.stringify(key)}:${stableStringify((value as Record<string, unknown>)[key], shareArrays)}`,
     )
     .join(",")}}`;
 }

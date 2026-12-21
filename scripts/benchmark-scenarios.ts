@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 
@@ -19,14 +19,16 @@ async function measure(name: string, count: number, rebuilt: number, incremental
   const report = JSON.parse(await readFile(path.join(cwd, "benchmark-results.json"), "utf8"));
   assert.equal(report.routesBuilt, rebuilt, name);
   assert.equal(report.cacheHits, count - rebuilt, name);
-  results.push({
+  const result = {
     name,
     wallMs: Math.round(wallMs),
     buildMs: report.totalDurationMs,
     rebuilt,
     reused: report.cacheHits,
     peakRssMB: Math.round(report.peakMemoryRssBytes / 1e6),
-  });
+  };
+  results.push(result);
+  return { report, result };
 }
 
 async function fixture(count: number) {
@@ -43,6 +45,87 @@ export const plugin = {
     };
   }
 };`);
+}
+
+async function collections() {
+  const articles = path.join(cwd, "articles");
+  await mkdir(articles);
+  const file = (i: number) => path.join(articles, `post-${i}.txt`);
+  const output = (i: number) => path.join(cwd, `dist/post-${i}/index.html`);
+  const config = JSON.parse(await readFile(path.join(cwd, "plugins.json"), "utf8"));
+  config.plugins[0] = {
+    path: path.join(root, "routers/config-router/mod.ts"),
+    options: {
+      routesPath: "articles.json", dataSourcesPath: "articles.ts",
+      emitAllRoutes: "compact", reuseBeforeMatch: true,
+    },
+  };
+  await writeFile(path.join(cwd, "plugins.json"), JSON.stringify(config));
+  await writeFile(path.join(cwd, "articles.json"), JSON.stringify({
+    "/": {
+      layout: "Page",
+      dataSources: { index: { operation: "count" } },
+      expand: {
+        layout: "Page", inheritDataSources: false,
+        matchBy: { name: "posts", indexer: { operation: "index" }, slug: "slug" },
+        dataSources: { index: { operation: "article" } },
+      },
+    },
+    unrelated: { layout: "First" },
+  }));
+  await writeFile(path.join(cwd, "articles.ts"), `
+export function init({ load }) {
+  let calls = 0;
+  const files = () => load.dir({ path: "./articles", extension: ".txt", type: "articles" });
+  return {
+    async count() { return String((await files()).length); },
+    async index() {
+      if (++calls > 1) throw Error("Repeated collection expansion");
+      return Promise.all((await files()).map(async ({ name, path }) => ({
+        slug: name.slice(0, -4), content: await load.textFile(path)
+      })));
+    },
+    article(post) {
+      // Only the first article reads the shared collection.
+      return post.slug === "post-0"
+        ? this.parentDataSources.posts.map(item => item.content).join(" ")
+        : post.content;
+    }
+  };
+}`);
+  async function check(name: string, count: number, rebuilt: number) {
+    const { report, result } = await measure(`Collection ${name}`, count + 2, rebuilt);
+    const indexCalls = report.dataSourceResults.filter(
+      (call: { operation: string }) => call.operation === "index",
+    ).length;
+    assert.equal(indexCalls, 1);
+    const routeBytes = (await stat(path.join(cwd, "dist/routes.json"))).size;
+    Object.assign(result, { indexCalls, routeBytes });
+    return routeBytes;
+  }
+  await rm(path.join(cwd, "dist"), { recursive: true, force: true });
+  const sizes: number[] = [];
+  for (let start = 0; start < 400; start += 100) {
+    await Promise.all(Array.from({ length: 100 }, (_, i) =>
+      writeFile(file(start + i), `Article ${start + i} ${"a".repeat(256)}`)
+    ));
+    if (start === 0 || start === 300) {
+      const count = start + 100;
+      sizes.push(await check(String(count), count, start === 0 ? 102 : 302));
+    }
+  }
+  assert.ok(sizes[1] < sizes[0] * 5, "route manifest grew faster than the collection");
+  await check("warm", 400, 0);
+  await writeFile(file(42), "edited body");
+  await check("edit", 400, 2);
+  for (const i of [0, 42]) assert.match(await readFile(output(i), "utf8"), /edited body/);
+  await writeFile(file(400), "added body");
+  await check("add", 401, 3);
+  assert.match(await readFile(output(0), "utf8"), /added body/);
+  await rm(file(400));
+  await check("delete", 400, 2);
+  await assert.rejects(stat(output(400)), { code: "ENOENT" });
+  assert.doesNotMatch(await readFile(output(0), "utf8"), /added body/);
 }
 
 try {
@@ -80,6 +163,7 @@ try {
   await fixture(1000);
   await measure("Large fresh", 1000, 1000);
   await measure("Large unchanged", 1000, 0);
+  await collections();
   console.table(results);
   await mkdir(path.join(root, "reports"), { recursive: true });
   await writeFile(path.join(root, "reports/benchmark-scenarios.json"), JSON.stringify(results, null, 2) + "\n");

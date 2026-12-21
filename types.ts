@@ -43,6 +43,7 @@ type NamedDataSource = DataSource & { name: string };
 type RouteDataSources = Record<string, DataSource> | NamedDataSource[];
 type DataSources = Record<string, (...args: any) => unknown>;
 type BuildDiagnostics = {
+  observeCollection?(name: string): void;
   dataSourceCache?: Map<string, Promise<unknown>>;
   recordDataSourceCall?(result: {
     cacheHit: boolean;
@@ -226,6 +227,8 @@ type PluginApi<C = Context> = {
     | { routes: Record<string, Route>; tasks: Tasks };
   // Only for deterministic matches fully described by expanded routes and logged inputs.
   canReuseBeforeMatch?(url: string, pluginContext: C): boolean;
+  // Discovery is repeated each build and its results are represented by the routes.
+  usesExpandedRoutes?: boolean;
   routeExists?(url: string, pluginContext: C): boolean | undefined;
   matchRoute?(
     url: string,
@@ -357,7 +360,7 @@ type BuildWorkerEvent =
   }
   | {
     type: "listDirectory";
-    payload: { path: string; type: string };
+    payload: { path: string; type: string; extension?: string; recursive?: boolean };
   }
   | {
     type: "loadJSON";

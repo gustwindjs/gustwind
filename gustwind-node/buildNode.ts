@@ -135,6 +135,7 @@ type ProcessBuildTaskOptions = Omit<
   RunBuildTasksOptions,
   "globalDependencyTasks" | "routeConcurrency" | "tasks"
 > & {
+  expanded?: Map<string, Route>;
   routeExists?: MatchRoute["exists"];
   reuseBeforeMatch: boolean;
   globalFingerprint: string | null;
@@ -145,6 +146,7 @@ type ProcessBuildTaskResult = {
   routeBuilt: boolean;
 };
 type BuildRouteOutputOptions = {
+  tracker?: ReturnType<typeof trackRouteReads>;
   matchRoute: MatchRoute;
   cacheRoute: Route;
   benchmark?: ReturnType<typeof createBuildBenchmark>;
@@ -371,14 +373,14 @@ async function loadBuildInputs({
   const prepareTasks = await timeBuildPhase(benchmark, "preparePlugins", () =>
     preparePlugins(plugins)
   );
+  const discover = () => router.getAllRoutes({ buildDiagnostics, routeConcurrency });
+  // Discovery runs even for warm builds. Its file reads describe the index,
+  // not every output. Route fingerprints cover the resulting items and uses.
+  const isolateDiscovery = incremental && singleRouter(plugins)?.api.usesExpandedRoutes;
   const { routes, tasks: routerTasks } = await timeBuildPhase(
     benchmark,
     "routingExpansion",
-    () =>
-      router.getAllRoutes({
-        buildDiagnostics,
-        routeConcurrency,
-      }),
+    async () => isolateDiscovery ? (await runWithTaskLog(discover)).result : discover(),
   );
 
   if (!routes) {
@@ -626,6 +628,11 @@ function getTaskOutputPaths(tasks: Tasks) {
   });
 }
 
+function singleRouter(plugins: BuildPlugins) {
+  const routers = plugins.filter(({ api }) => api.getAllRoutes || api.matchRoute);
+  return routers.length === 1 ? routers[0] : undefined;
+}
+
 async function runBuildTasks({
   benchmark,
   buildDiagnostics,
@@ -651,8 +658,10 @@ async function runBuildTasks({
   let cacheHits = 0;
   let routesBuilt = 0;
   // Multiple routers can disagree about expansion and first-match precedence.
-  const routers = plugins.filter(({ api }) => api.getAllRoutes || api.matchRoute);
-  const owner = routers.length === 1 ? routers[0] : undefined;
+  const owner = singleRouter(plugins);
+  const expanded = globalFingerprint && owner?.api.usesExpandedRoutes
+    ? new Map(tasks.map(({ payload }) => [payload.url, payload.route]))
+    : undefined;
   const routeExists = owner?.api.routeExists
     ? (url: string) => owner.api.routeExists?.(url, owner.context)
     : undefined;
@@ -667,6 +676,7 @@ async function runBuildTasks({
       benchmark,
       buildDiagnostics,
       cwd,
+      expanded,
       globalFingerprint: reuseBeforeMatch ? `expanded:${globalFingerprint}` : globalFingerprint,
       reuseBeforeMatch,
       incrementalCache,
@@ -697,10 +707,57 @@ async function runBuildTasks({
   return { cacheHits, nextIncrementalCacheRoutes, routesBuilt };
 }
 
+type RouteReads = NonNullable<IncrementalBuildRouteCacheEntry["reads"]>;
+
+function trackRouteReads(
+  expanded: Map<string, Route>,
+  exists: MatchRoute["exists"],
+  definition: Route,
+) {
+  const collections = new Set<string>();
+  const links = new Set<string>();
+  const matches = new Set<string>();
+  return {
+    collections, links, matches,
+    reads(): RouteReads {
+      return {
+        collections: [...collections].sort(),
+        links: [...links].sort(),
+        matches: [...matches].sort(),
+      };
+    },
+    snapshot(route: Route, reads: RouteReads | undefined) {
+      const parent = route.parentDataSources;
+      const parentDataSources = parent && { ...parent };
+      let context = route.context;
+      for (const [name, value] of Object.entries(parent ?? {})) {
+        if (!Array.isArray(value)) continue;
+        // The matched context also exposes parent data. Keep overrides but
+        // never serialize the same collection through both properties.
+        if (context && !Array.isArray(context) && context[name] === value) {
+          if (context === route.context) context = { ...context };
+          delete context[name];
+        }
+        parentDataSources![name] = reads?.collections.includes(name)
+          ? definition.parentDataSources?.[name] ?? value
+          : undefined;
+      }
+      return {
+        ...route,
+        context,
+        parentDataSources,
+        links: Object.fromEntries((reads?.links ?? []).map((url) => [url, exists?.(url)])),
+        matches: Object.fromEntries((reads?.matches ?? []).map((url) => [url, expanded.get(url)])),
+      };
+    },
+  };
+}
+
 async function processBuildTask({
   benchmark,
   buildDiagnostics,
   cwd,
+  expanded,
   globalFingerprint,
   incrementalCache,
   incrementalCacheEnabled,
@@ -718,7 +775,11 @@ async function processBuildTask({
     console.log("node build - running task", task.type, task.payload.url);
   benchmark?.markTaskProcessed();
 
-  const match = () => prepareRouteBuildInput(router, task, benchmark, buildDiagnostics);
+  const tracker = expanded && trackRouteReads(expanded, routeExists, task.payload.route);
+  const diagnostics = tracker
+    ? { ...buildDiagnostics, observeCollection: (name: string) => tracker.collections.add(name) }
+    : buildDiagnostics;
+  const match = () => prepareRouteBuildInput(router, task, benchmark, diagnostics);
   const resolved = reuseBeforeMatch ? undefined : await match();
   const cacheRoute = resolved?.matchedRoute ?? task.payload.route;
   const cacheRestore = incrementalCache && await timeBuildPhase(benchmark, "cacheRestore", () =>
@@ -728,7 +789,9 @@ async function processBuildTask({
       incrementalCache,
       incrementalCacheEnabled,
       incrementalCacheSource,
-      matchedRoute: cacheRoute,
+      matchedRoute: tracker
+        ? tracker.snapshot(cacheRoute, incrementalCache.routes[task.payload.url]?.reads)
+        : cacheRoute,
       nextIncrementalCacheRoutes,
       outputDirectory,
       url: task.payload.url,
@@ -740,12 +803,21 @@ async function processBuildTask({
   }
 
   const routeBuildInput = resolved ?? await match();
-  const matchRoute: MatchRoute = (url) => router.matchRoute(url, buildDiagnostics);
-  matchRoute.exists = routeExists;
+  const matchRoute: MatchRoute = (url) => {
+    tracker?.matches.add(toRouteOutputUrl(url.replace(/^\/+|\/+$/g, "") || "/"));
+    return router.matchRoute(url, buildDiagnostics);
+  };
+  if (routeExists) {
+    matchRoute.exists = (url) => {
+      tracker?.links.add(url);
+      return routeExists(url);
+    };
+  }
   await buildRouteOutput({
     benchmark,
     buildDiagnostics,
     cacheRoute,
+    tracker,
     cwd,
     dir: task.payload.dir,
     globalFingerprint,
@@ -787,6 +859,7 @@ async function buildRouteOutput({
   benchmark,
   buildDiagnostics,
   cacheRoute,
+  tracker,
   cwd,
   dir,
   globalFingerprint,
@@ -851,13 +924,15 @@ async function buildRouteOutput({
     renderResult.tasks,
   );
 
+  const reads = tracker?.reads();
   await timeBuildPhase(benchmark, "cacheUpdate", () =>
     updateRouteBuildCache({
       cwd,
       dependencyTasks,
       globalFingerprint,
       incrementalCacheEnabled,
-      matchedRoute: cacheRoute,
+      matchedRoute: tracker ? tracker.snapshot(cacheRoute, reads) : cacheRoute,
+      reads,
       nextIncrementalCacheRoutes,
       outputPaths,
       url,

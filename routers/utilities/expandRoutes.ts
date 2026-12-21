@@ -56,8 +56,9 @@ async function expandRoutes({
   // to the root as otherwise the router won't find it later.
   if (allRoutes["/"] && allRoutes["/"].routes) {
     return {
-      ...allRoutes,
       ...allRoutes["/"].routes,
+      // Direct declarations take precedence over generated root slugs.
+      ...allRoutes,
       "/": { ...allRoutes["/"], routes: {} },
     };
   }

@@ -58,7 +58,11 @@ Production builds also render independent routes with bounded concurrency, defau
 
 The config router supports `reuseBeforeMatch: true` for deterministic, file-backed sites. This site enables it in both plugin configurations. Gustwind checks the expanded route, recorded dependencies and outputs before resolving page data. Route discovery still runs so that added and deleted pages are detected. Leave this option off for data from APIs, clocks, environment variables or other untracked inputs. Multiple routers, dynamic routes and shared data-source memoization keep the regular match-first behavior.
 
-Use `load` for every file dependency. In Node, `load.memoize(fn)` caches an asynchronous function of one string key and records its reads for each calling route. If expanded pages only need the index and their own data, set `expand.inheritDataSources` to `false` to skip resolving the parent's data sources during expansion. The default is `true`.
+Use `load` for every file dependency. A page's `load.dir` tracks directory membership, including extension and recursion filters. Read file contents through `load.textFile` or `load.json` so edits invalidate that page. In Node, `load.memoize(fn)` caches an asynchronous function of one string key and records its reads for each calling route. If expanded pages only need the index and their own data, set `expand.inheritDataSources` to `false` to skip resolving the parent's data sources during expansion. The default is `true`.
+
+The production config router matches against the expanded routes. With a single config router, incremental builds track which pages read inherited arrays (including iteration and length), check link existence or match other routes. Treat shared index data as immutable. Incremental builds use array proxies for tracking; copy arrays with `Array.from` before passing them to `structuredClone`.
+
+`emitAllRoutes: "compact"` writes shared parent data once in `routes.json`. This site uses that format. Import `deserializeRoutes` from `gustwind/routers/config-router` and pass it the JSON text to read either format. Use `emitAllRoutes: true` for consumers that expect a plain route map from `JSON.parse`.
 
 Use `gustwind --build --progress` or `npm run build -- --progress` to print route completion counts while a production build runs.
 
@@ -70,7 +74,7 @@ During static builds with the config router, `matchRoute.exists?.(url)` checks t
 
 `--benchmark` defaults to a full rebuild. Add `--incremental` and run twice against the same output directory to measure reuse. The JSON includes `cacheHits` and `routesBuilt`. Unchanged local builds verify the compressed archive and skip rewriting it when every route is reused.
 
-`npm run benchmark:scenarios` compares fresh, unchanged, single-page, shared-component, and full builds on a temporary 50-page site, then measures fresh and unchanged builds on 1,000 pages. It checks route counts and writes `reports/benchmark-scenarios.json` with end-to-end CLI time, internal build time, and peak RSS.
+`npm run benchmark:scenarios` compares fresh, unchanged, single-page, shared-component, and full builds on a temporary 50-page site, then measures fresh and unchanged builds on 1,000 pages. It also grows an indexed collection from 100 to 400 articles, edits, adds and deletes articles, and checks rebuilt pages, output contents, index calls and manifest growth. `reports/benchmark-scenarios.json` includes CLI time, internal build time and peak RSS.
 
 Sample benchmark for this repository on April 13, 2026. These numbers are machine-dependent and should be treated as an example, not a guarantee:
 

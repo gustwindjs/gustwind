@@ -29,6 +29,23 @@ test("expansion can skip unused parent data sources and retain its index", async
   assert.deepEqual(routes.hello.parentDataSources, { list: index });
 });
 
+test("direct routes take precedence over generated root slugs", async () => {
+  const routes = await expandRoutes({
+    routes: {
+      "/": {
+        layout: "Home",
+        expand: {
+          layout: "Generated",
+          matchBy: { indexer: { operation: "list" }, slug: "slug" },
+        },
+      },
+      docs: { layout: "Docs" },
+    },
+    dataSources: { list: () => [{ slug: "docs" }] },
+  });
+  assert.equal(routes.docs.layout, "Docs");
+});
+
 test("does not expand a simple root route", async () => {
   const routes = { "/": { layout: "siteIndex" } };
 

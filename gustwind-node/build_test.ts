@@ -461,6 +461,86 @@ export const plugin = {
   }
 });
 
+test("collection edits invalidate item, collection and link consumers selectively", async () => {
+  const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-collections-"));
+  const outputDirectory = path.join(cwd, "dist");
+  try {
+    const articles = path.join(cwd, "articles");
+    await mkdir(articles);
+    for (const slug of ["a", "b", "c"]) await writeFile(path.join(articles, slug), slug);
+    await writeFile(path.join(cwd, "routes.json"), JSON.stringify({
+      "/": { layout: "Link" },
+      unrelated: { layout: "Other" },
+      docs: {
+        layout: "Index",
+        scripts: [{ name: "shared" }],
+        expand: {
+          matchBy: { name: "posts", indexer: { operation: "list" }, slug: "slug" },
+          layout: "Article",
+          dataSources: { body: { operation: "article" } },
+        },
+      },
+    }));
+    await writeFile(path.join(cwd, "data.ts"), `
+      export function init({ load }) {
+        let calls = 0;
+        return {
+          async list() {
+            if (++calls > 1) throw Error("index repeated");
+            const files = await load.dir({ path: ${JSON.stringify(articles)}, type: "articles" });
+            return Promise.all(files.map(async ({ name, path }) =>
+              ({ slug: name, text: await load.textFile(path) })));
+          },
+          article({ text }) { return text; },
+        };
+      }
+    `);
+    await writeFile(path.join(cwd, "renderer.ts"), `
+      export const plugin = {
+        meta: { name: "renderer", description: "Test" },
+        init: () => ({
+          renderLayout({ route, matchRoute, url }) {
+            if (route.layout === "Link") return String(matchRoute.exists("docs/b"));
+            if (route.layout !== "Article") return route.layout;
+            if (route.scripts[0].name !== "shared") throw Error("missing inherited script");
+            if (url === "/docs/a/") return route.context.posts.map(p => p.text).join(",");
+            return route.context.body;
+          },
+        }),
+      };
+    `);
+    const build = async (reuseBeforeMatch: boolean) => {
+      const rebuilt: string[] = [];
+      await buildNode({
+        cwd, outputDirectory,
+        onProgress: ({ url, status }) => { if (status === "rebuilt") rebuilt.push(url); },
+        pluginDefinitions: [
+          {
+            path: path.resolve("routers/config-router/mod.ts"), module: undefined as never,
+            options: { routesPath: "routes.json", dataSourcesPath: "data.ts", reuseBeforeMatch },
+          },
+          { path: "./renderer.ts", module: undefined as never, options: {} },
+        ],
+      });
+      return rebuilt.sort();
+    };
+    for (const early of [true, false]) {
+      await writeFile(path.join(articles, "b"), "b");
+      await build(early);
+      assert.deepEqual(await build(early), []);
+      await writeFile(path.join(articles, "b"), "changed");
+      assert.deepEqual(await build(early), ["/docs/a/", "/docs/b/"]);
+      assert.match(await readFile(path.join(outputDirectory, "docs/a/index.html"), "utf8"), /changed/);
+      await rm(path.join(articles, "b"));
+      assert.deepEqual(await build(early), ["/", "/docs/a/"]);
+      assert.match(await readFile(path.join(outputDirectory, "index.html"), "utf8"), /false/);
+      await assert.rejects(stat(path.join(outputDirectory, "docs/b/index.html")), { code: "ENOENT" });
+    }
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
 test("config router can reuse tracked inputs before matching and replay shared reads", async () => {
   const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-early-match-"));
   const outputDirectory = path.join(cwd, "dist");
@@ -654,7 +734,7 @@ export const plugin = {
       await readFile(path.join(outputDirectory, CACHE_MANIFEST_PATH), "utf8"),
     );
 
-    assert.equal(firstManifest.schemaVersion, 3);
+    assert.equal(firstManifest.schemaVersion, 4);
     assert.deepEqual(
       firstManifest.routes["/"].dependencyTasks.map(({ payload }: { payload: { path: string } }) =>
         payload.path
@@ -1037,7 +1117,7 @@ export const plugin = {
       await readFile(path.join(outputDirectory, CACHE_MANIFEST_PATH), "utf8"),
     );
 
-    assert.equal(firstManifest.schemaVersion, 3);
+    assert.equal(firstManifest.schemaVersion, 4);
     assert.deepEqual(
       firstManifest.routes["/docs/"].dependencyTasks.map(({ payload }: { payload: { path: string } }) =>
         payload.path

@@ -25,7 +25,7 @@ function initLoadApiWithOptions(
     async dir({ path: directoryPath, extension, recursive, type }) {
       recordTask(tasks, {
         type: "listDirectory",
-        payload: { path: directoryPath, type },
+        payload: { path: directoryPath, type, extension, recursive: recursive ?? false },
       });
 
       return await dir({
