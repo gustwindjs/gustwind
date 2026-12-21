@@ -41,6 +41,7 @@ type DependencyTask = Extract<
 >;
 
 type IncrementalBuildRouteCacheEntry = {
+  noindex?: boolean;
   reads?: { collections: string[]; links: string[]; matches: string[] };
   dependencyTasks: DependencyTask[];
   fingerprint: string;
@@ -809,7 +810,7 @@ async function hashModule(
 
   const hash = createHash("sha256");
 
-  hash.update(parsed.source);
+  hash.update(parsed.digest);
   hash.update("\n");
 
   return hashModuleImports(hash, modulePath, parsed.specifiers, visitedPaths);

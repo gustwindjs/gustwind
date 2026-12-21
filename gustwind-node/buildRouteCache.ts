@@ -24,6 +24,7 @@ type RestoreRouteBuildFromCacheOptions = {
 };
 
 type UpdateRouteBuildCacheOptions = {
+  noindex: boolean;
   reads?: IncrementalBuildRouteCacheEntry["reads"];
   cwd: string;
   dependencyTasks: IncrementalBuildRouteCacheEntry["dependencyTasks"];
@@ -113,6 +114,7 @@ async function canRestoreCachedRoute({
 }
 
 async function updateRouteBuildCache({
+  noindex,
   reads,
   cwd,
   dependencyTasks,
@@ -136,6 +138,7 @@ async function updateRouteBuildCache({
 
   if (fingerprint) {
     nextIncrementalCacheRoutes[url] = {
+      noindex,
       reads,
       dependencyTasks,
       fingerprint,

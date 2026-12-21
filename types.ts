@@ -140,8 +140,10 @@ type PluginApi<C = Context> = {
   ): Promise<Tasks | void> | Tasks | void;
   // Return additional tasks to perform per build finishing
   finishBuild?(
-    { send, pluginContext }: { send: Send; pluginContext: C },
+    options: { send: Send; pluginContext: C; routeOutputs?: ReadonlyMap<string, boolean | undefined> },
   ): Promise<Tasks | void> | Tasks | void;
+  // Generated asset names embedded in rendered pages.
+  assetFingerprint?(): string | Promise<string>;
   // Optional cleanup for global operations that should happen only once per process
   cleanUp?(
     { routes, pluginContext }: { routes: Routes; pluginContext: C },

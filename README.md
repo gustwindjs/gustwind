@@ -68,6 +68,12 @@ The production config router matches against the expanded routes. With a single 
 
 Use `gustwind --build --progress` or `npm run build -- --progress` to print route completion counts while a production build runs.
 
+`npm run watch:build` keeps a Node process ready for incremental builds of this project into `./build`. It batches changes for 75 ms and runs one build at a time. Content edits reuse the worker. Code and configuration changes restart it, including edits to transitive modules within the project. Workers also restart after failures, 50 builds or 512 MiB RSS. Restart the watcher manually after changing dependencies outside the project or in `node_modules`.
+
+The site indexes Markdown paths and front matter. Article bodies are read when rendering the article. Set `routesOnly: true` on the sitemap plugin to use rendered paths and cached robots flags. Leave it off to include HTML or XML copied into the output by other plugins.
+
+This site enables `cacheContent` for Tailwind and `cacheModules` for scripts. These options use the same file metadata checks as `load.indexFile`. Only enable `cacheContent` for deterministic setup modules whose content patterns depend on tracked files. The cache includes the npm lockfile, and changes to generated asset names invalidate page output.
+
 `npm run build` skips Pagefind indexing and Open Graph image generation. Use `npm run build:release` for deployment, browser tests, and previews that need search or social images. The OG plugin caches PNGs in `.gustwind/persistent-assets/og` by rendered SVG and Sharp versions. Clear this directory and run a full release build after changing system fonts.
 
 Set `parallelInit: true` beside `path` on consecutive plugin definitions to import them together and initialize independent plugins concurrently. Within a group, each plugin waits for its `meta.dependsOn` prerequisites. Registration and task collection follow configuration order. Leave this flag off for plugins with order-sensitive module side effects or undeclared initialization dependencies. Independent `prepareBuild` and `finishBuild` hooks also run in dependency layers.

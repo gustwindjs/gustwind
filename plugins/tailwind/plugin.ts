@@ -3,6 +3,7 @@ import type { LoadApi, Mode, Plugin, Tasks } from "../../types.ts";
 import { TailwindRuntime } from "./runtime.ts";
 
 type TailwindPluginOptions = {
+  cacheContent?: boolean;
   cssPath: string;
   setupPath: string;
   stableCssPath?: string;
@@ -25,6 +26,7 @@ const plugin: Plugin<TailwindPluginOptions> = {
     const setupPath = path.join(cwd, options.setupPath);
 
     return {
+      assetFingerprint: () => tailwindRuntime.getStylesheetFile(),
       prepareBuild: async () => {
         await tailwindRuntime.ensureCompiledCss();
       },
@@ -70,6 +72,7 @@ function createTailwindRuntime(
   },
 ) {
   return new TailwindRuntime({
+    cacheContent: options.cacheContent,
     cssPath: path.join(cwd, options.cssPath),
     cwd,
     load,

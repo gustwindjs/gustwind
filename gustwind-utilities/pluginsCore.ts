@@ -376,13 +376,16 @@ async function preparePlugins(plugins: PluginDefinition[]) {
   });
 }
 
-async function finishPlugins(plugins: PluginDefinition[]) {
+async function finishPlugins(
+  plugins: PluginDefinition[],
+  routeOutputs?: ReadonlyMap<string, boolean | undefined>,
+) {
   const send = createSend(plugins);
   return await runLifecycleHooksInDependencyLayers({
     getHook: ({ api }) => api.finishBuild,
     plugins,
     runHook: async (finishBuild, pluginContext) =>
-      await finishBuild({ send, pluginContext }),
+      await finishBuild({ send, pluginContext, routeOutputs }),
   });
 }
 

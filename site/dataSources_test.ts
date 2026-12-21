@@ -54,7 +54,9 @@ test("site data sources reuse markdown file reads and headmatter parsing", async
     renderSync: () => "",
   });
 
-  await api.indexMarkdown("/docs");
+  const [entry] = await api.indexMarkdown("/docs");
+  assert.equal(entry.data.slug, "hello");
+  assert.equal("content" in entry, false);
   await api.processMarkdown({ path: "/docs/hello.md" }, { parseHeadmatter: true, skipFirstLine: false });
   await api.processMarkdown({ path: "/docs/hello.md" }, { parseHeadmatter: false, skipFirstLine: false });
 

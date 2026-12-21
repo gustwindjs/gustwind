@@ -45,6 +45,7 @@
       "parallelInit": true,
       "options": {
         "scriptsPath": ["./site/scripts"],
+        "cacheModules": true,
         "scripts": [
           {
             "type": "",
@@ -58,11 +59,13 @@
       "parallelInit": true,
       "options": {
         "cssPath": "./site/tailwind.css",
+        "cacheContent": true,
         "setupPath": "./site/tailwindSetup.ts"
       }
     },
     {
-      "path": "./plugins/sitemap/mod.ts"
+      "path": "./plugins/sitemap/mod.ts",
+      "options": { "routesOnly": true }
     },
     {
       "path": "./plugins/stats/mod.ts"

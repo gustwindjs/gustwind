@@ -224,13 +224,13 @@ async function getScriptAssetCacheKey(
 ) {
   const dependencyFingerprint = await hashDependencyTasks(
     cwd,
-    localScripts.map(({ path: scriptPath }) => ({
-      type: "loadModule" as const,
-      payload: {
-        path: scriptPath,
-        type: "foundScripts",
-      },
-    })),
+    [
+      ...localScripts.map(({ path: scriptPath }) => ({
+        type: "loadModule" as const,
+        payload: { path: scriptPath, type: "foundScripts" },
+      })),
+      { type: "readTextFile", payload: { path: "package-lock.json", type: "dependencies" } },
+    ],
   );
 
   if (!dependencyFingerprint) {

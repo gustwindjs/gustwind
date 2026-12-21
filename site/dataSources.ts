@@ -28,6 +28,12 @@ function init({ load, render, renderRaw, renderSync }: DataSourcesApi) {
   const cache = load.memoize ?? memoize;
   const readMarkdownFile = cache((path) => load.textFile(path));
   const parseHeadmatter = cache(readHeadmatter);
+  const indexMetadata = cache(async (path) => {
+    if (!load.indexFile) return (await parseHeadmatter(path)).data;
+    return load.indexFile(path, "site:metadata:v2", async (text) =>
+      (await parseFile(path, text)).data
+    );
+  });
   const renderMarkdown = cache(markdown);
 
   async function indexMarkdown(
@@ -40,7 +46,7 @@ function init({ load, render, renderRaw, renderSync }: DataSourcesApi) {
     });
 
     return Promise.all(
-      files.map(async ({ path }) => ({ ...await parseHeadmatter(path), path })),
+      files.map(async ({ path }) => ({ data: await indexMetadata(path), path })),
     );
   }
 
@@ -61,9 +67,6 @@ function init({ load, render, renderRaw, renderSync }: DataSourcesApi) {
   async function readHeadmatter(
     path: string,
   ): Promise<MarkdownWithFrontmatter> {
-    if (load.indexFile) {
-      return load.indexFile(path, "site:gray-matter:v1", (text) => parseFile(path, text));
-    }
     return parseFile(path, await readMarkdownFile(path));
   }
 

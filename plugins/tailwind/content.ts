@@ -4,21 +4,27 @@ import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { glob } from "tinyglobby";
 import { hashDependencyTasks } from "../../utilities/incrementalBuildCache.ts";
-import type { Mode } from "../../types.ts";
+import type { LoadApi, Mode } from "../../types.ts";
+import { mapWithConcurrency } from "../../utilities/concurrency.ts";
+import { runWithTaskLog } from "../../utilities/taskLogContext.ts";
 
 async function createTailwindCacheKey({
+  cacheContent,
+  load,
   cssPath,
   cwd,
   mode,
   setupPath,
 }: {
+  cacheContent?: boolean;
+  load?: LoadApi;
   cssPath: string;
   cwd: string;
   mode: Mode;
   setupPath: string;
 }) {
-  const [dependencyFingerprint, contentFingerprint] = await Promise.all([
-    hashDependencyTasks(cwd, [
+  const dependencyFingerprint = await hashDependencyTasks(cwd, [
+      { type: "readTextFile", payload: { path: "package-lock.json", type: "dependencies" } },
       {
         type: "readTextFile",
         payload: {
@@ -33,9 +39,12 @@ async function createTailwindCacheKey({
           type: "styleSetup",
         },
       },
-    ]),
-    hashTailwindContent(cwd, setupPath),
-  ]);
+    ]);
+  if (!dependencyFingerprint) return null;
+  // The resulting stylesheet name is the global page dependency.
+  const { result: contentFingerprint } = await runWithTaskLog(() =>
+    hashTailwindContent(cwd, setupPath, dependencyFingerprint, cacheContent ? load?.indexFile : undefined)
+  );
 
   return dependencyFingerprint && contentFingerprint !== null
     ? createHash("sha256")
@@ -44,15 +53,20 @@ async function createTailwindCacheKey({
             contentFingerprint,
             dependencyFingerprint,
             mode,
-            version: 3,
+            version: 4,
           }),
         )
         .digest("hex")
     : null;
 }
 
-async function hashTailwindContent(cwd: string, setupPath: string) {
-  const contentConfig = await getTailwindContentConfig(cwd, setupPath);
+async function hashTailwindContent(
+  cwd: string, setupPath: string, fingerprint: string, indexFile?: LoadApi["indexFile"],
+) {
+  const resolve = () => getTailwindContentConfig(cwd, setupPath);
+  const contentConfig = indexFile
+    ? await indexFile(setupPath, `tailwind:config:v1:${fingerprint}`, resolve)
+    : await resolve();
 
   if (!contentConfig) {
     return null;
@@ -73,7 +87,7 @@ async function hashTailwindContent(cwd: string, setupPath: string) {
     return null;
   }
 
-  await updateTailwindContentFilesHash(hash, cwd, contentFiles);
+  await updateTailwindContentFilesHash(hash, cwd, contentFiles, indexFile);
 
   return hash.digest("hex");
 }
@@ -111,11 +125,17 @@ async function updateTailwindContentFilesHash(
   hash: ReturnType<typeof createHash>,
   cwd: string,
   contentFiles: string[],
+  indexFile?: LoadApi["indexFile"],
 ) {
-  for (const filePath of [...new Set(contentFiles)].sort()) {
+  const files = [...new Set(contentFiles)].sort();
+  const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+  const hashes = await mapWithConcurrency(files, 16, async (file) =>
+    indexFile ? indexFile(file, "tailwind:sha256:v1", digest) : digest(await readFile(file, "utf8"))
+  );
+  for (const [i, filePath] of files.entries()) {
     hash.update(path.relative(cwd, filePath));
     hash.update("\n");
-    hash.update(await readFile(filePath));
+    hash.update(hashes[i]);
     hash.update("\n");
   }
 }

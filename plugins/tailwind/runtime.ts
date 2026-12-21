@@ -9,6 +9,7 @@ import {
 import { createTailwindCacheKey } from "./content.ts";
 
 type TailwindRuntimeOptions = {
+  cacheContent?: boolean;
   cssPath: string;
   cwd: string;
   load: LoadApi;

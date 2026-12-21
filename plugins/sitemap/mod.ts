@@ -3,8 +3,11 @@ import type { Dirent } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import type { Plugin } from "../../types.ts";
 import { urlJoin } from "../../utilities/urlJoin.ts";
+import { hasNoindexRobotsMeta } from "../../utilities/robots.ts";
+import { mapWithConcurrency } from "../../utilities/concurrency.ts";
 
 type SitemapPluginOptions = {
+  routesOnly?: boolean;
   exclude?: string[];
   excludeNoindex?: boolean;
 };
@@ -18,7 +21,7 @@ const plugin: Plugin<SitemapPluginOptions> = {
   },
   init({ cwd, outputDirectory, options }) {
     return {
-      finishBuild: async ({ send }) => {
+      finishBuild: async ({ send, routeOutputs }) => {
         const meta = await send("gustwind-meta-plugin", {
           type: "getMeta",
           payload: undefined,
@@ -29,6 +32,7 @@ const plugin: Plugin<SitemapPluginOptions> = {
           outputDirectory: path.resolve(cwd, outputDirectory),
           exclude: options.exclude,
           excludeNoindex: options.excludeNoindex,
+          routeOutputs: options.routesOnly ? routeOutputs : undefined,
         });
 
         return [
@@ -51,17 +55,26 @@ async function buildSitemapXml({
   outputDirectory,
   exclude,
   excludeNoindex = false,
+  routeOutputs,
 }: {
+  routeOutputs?: ReadonlyMap<string, boolean | undefined>;
   siteUrl: string;
   outputDirectory: string;
   exclude?: string[];
   excludeNoindex?: boolean;
 }) {
-  const entries = await listPublicPaths(outputDirectory);
+  const entries = routeOutputs
+    ? [...routeOutputs.keys()].filter(isSitemapFile).sort()
+    : await listPublicPaths(outputDirectory);
   const excludedPaths = new Set(exclude);
   const urls: string[] = [];
 
-  for (const entry of entries) {
+  const included = excludeNoindex
+    ? await mapWithConcurrency(entries, 16, async (entry) =>
+      !(routeOutputs?.get(entry) ?? await isNoindexHtml(path.join(outputDirectory, entry)))
+    )
+    : undefined;
+  for (const [index, entry] of entries.entries()) {
     if (entry === "sitemap.xml") {
       continue;
     }
@@ -70,7 +83,7 @@ async function buildSitemapXml({
 
     if (
       excludedPaths.has(pathname) ||
-      (excludeNoindex && await isNoindexHtml(path.join(outputDirectory, entry)))
+      (included && !included[index])
     ) {
       continue;
     }
@@ -139,18 +152,6 @@ async function isNoindexHtml(filePath: string) {
   const html = await readFile(filePath, "utf8");
 
   return hasNoindexRobotsMeta(html);
-}
-
-function hasNoindexRobotsMeta(html: string) {
-  return [...html.matchAll(/<meta\b[^>]*>/gi)].some(([tag]) =>
-    getHtmlAttribute(tag, "name")?.toLowerCase() === "robots" &&
-    getHtmlAttribute(tag, "content")?.toLowerCase().includes("noindex")
-  );
-}
-
-function getHtmlAttribute(tag: string, name: string) {
-  return tag.match(new RegExp(`\\b${name}\\s*=\\s*["']([^"']*)["']`, "i"))
-    ?.[1];
 }
 
 function toSitemapPath(relativePath: string) {

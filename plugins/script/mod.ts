@@ -1,4 +1,6 @@
 import * as path from "node:path";
+import { withModuleSources } from "../../utilities/moduleSource.ts";
+import { runWithTaskLog } from "../../utilities/taskLogContext.ts";
 import { stopEsbuild } from "../../utilities/compileTypeScript.ts";
 import type { Plugin, Scripts } from "../../types.ts";
 import { normalizeScriptName, prepareScriptBuild } from "./build.ts";
@@ -13,6 +15,7 @@ import {
 } from "./types.ts";
 
 type ScriptPluginOptions = {
+  cacheModules?: boolean;
   scripts?: Scripts;
   scriptAssets?: ScriptEntryAssets;
   // TODO: Model scripts output path here
@@ -42,7 +45,7 @@ const plugin: Plugin<
     cwd,
     load,
     mode,
-    options: { scripts: globalScripts = [], scriptAssets, scriptsPath = [] },
+    options: { scripts: globalScripts = [], scriptAssets, scriptsPath = [], cacheModules },
     outputDirectory,
   }) {
     let builtEntryAssets: ScriptEntryAssets = {};
@@ -50,13 +53,14 @@ const plugin: Plugin<
       loadConfiguredScripts({ cwd, load, scriptAssets, scriptsPath });
 
     return {
+      assetFingerprint: () => JSON.stringify(builtEntryAssets),
       initPluginContext: async () => {
         const foundScripts = await loadScripts();
 
         return { foundScripts, receivedScripts: [], receivedGlobalScripts: [] };
       },
-      prepareBuild: ({ pluginContext }) => {
-        return prepareScriptBuild({
+      prepareBuild: async ({ pluginContext }) => {
+        const build = () => prepareScriptBuild({
           cwd,
           mode,
           outputDirectory,
@@ -66,6 +70,9 @@ const plugin: Plugin<
             builtEntryAssets = nextBuiltEntryAssets;
           },
         });
+        if (!cacheModules || !load.indexFile) return build();
+        // The generated manifest fingerprints the scripts consumed by pages.
+        return (await runWithTaskLog(() => withModuleSources(build, load.indexFile))).result;
       },
       prepareContext({ route, pluginContext, send }) {
         return prepareScriptContext({

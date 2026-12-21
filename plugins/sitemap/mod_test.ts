@@ -5,6 +5,20 @@ import * as path from "node:path";
 import test from "node:test";
 import { buildSitemapXml, plugin } from "./mod.ts";
 
+test("route sitemap uses stored robots flags without scanning the filesystem", async () => {
+  const xml = await buildSitemapXml({
+    outputDirectory: "/nonexistent",
+    siteUrl: "https://example.com",
+    routeOutputs: new Map([
+      ["draft/index.html", true], ["docs/index.html", false], ["feed.xml", false], ["site.json", false],
+    ]),
+    excludeNoindex: true,
+  });
+  assert.match(xml, /example.com\/docs\//);
+  assert.match(xml, /feed.xml/);
+  assert.doesNotMatch(xml, /draft|site.json/);
+});
+
 test("absolute sitemap output paths are independent of the working directory", async () => {
   const outputDirectory = await createOutputDirectory({ "about/index.html": "<html></html>" });
   const api = await plugin.init({

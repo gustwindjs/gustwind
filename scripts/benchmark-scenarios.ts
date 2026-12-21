@@ -85,10 +85,10 @@ export function init({ load }) {
     async index() {
       if (++calls > 1) throw Error("Repeated collection expansion");
       const entries = await Promise.all((await files()).map(async ({ name, path }) => ({
-        slug: name.slice(0, -4),
-        content: await load.indexFile(path, "article:v1", text => {
+        slug: name.slice(0, -4), path,
+        title: await load.indexFile(path, "article:title:v1", text => {
           parsed++;
-          return text;
+          return text.split("\\n", 1)[0];
         })
       })));
       await writeFile("parsed.txt", String(parsed));
@@ -97,8 +97,8 @@ export function init({ load }) {
     article(post) {
       // Only the first article reads the shared collection.
       return post.slug === "post-0"
-        ? this.parentDataSources.posts.map(item => item.content).join(" ")
-        : post.content;
+        ? this.parentDataSources.posts.map(item => item.title).join(" ")
+        : load.textFile(post.path);
     }
   };
 }`);
@@ -118,7 +118,7 @@ export function init({ load }) {
   const sizes: number[] = [];
   for (let start = 0; start < 400; start += 100) {
     await Promise.all(Array.from({ length: 100 }, (_, i) =>
-      writeFile(file(start + i), `Article ${start + i} ${"a".repeat(256)}`)
+      writeFile(file(start + i), `Article ${start + i}\n${"a".repeat(256)}`)
     ));
     if (start === 0 || start === 300) {
       const count = start + 100;
@@ -127,6 +127,9 @@ export function init({ load }) {
   }
   assert.ok(sizes[1] < sizes[0] * 5, "route manifest grew faster than the collection");
   await check("warm", 400, 0, 0);
+  await writeFile(file(42), "Article 42\nOnly the body changed");
+  await check("body", 400, 1, 1);
+  assert.match(await readFile(output(42), "utf8"), /Only the body changed/);
   await writeFile(file(42), "edited body");
   await check("edit", 400, 2, 1);
   for (const i of [0, 42]) assert.match(await readFile(output(i), "utf8"), /edited body/);

@@ -51,6 +51,7 @@ import {
 } from "./buildOutput.ts";
 import { runTaskQueue, writeRenderedPage } from "./buildRenderOutput.ts";
 import { createIndexCache } from "./indexCache.ts";
+import { hasNoindexRobotsMeta } from "../utilities/robots.ts";
 import {
   restoreRouteBuildFromCache,
   updateRouteBuildCache,
@@ -111,6 +112,7 @@ type BuildNodeRunConfig = NormalizedBuildNodeOptions & {
 };
 type BuildInputs = Awaited<ReturnType<typeof loadBuildInputs>>;
 type RunBuildTasksOptions = {
+  routeOutputs: Map<string, boolean | undefined>;
   benchmark?: ReturnType<typeof createBuildBenchmark>;
   buildDiagnostics?: BuildDiagnostics;
   cwd: string;
@@ -149,6 +151,7 @@ type ProcessBuildTaskResult = {
   routeBuilt: boolean;
 };
 type BuildRouteOutputOptions = {
+  routeOutputs: Map<string, boolean | undefined>;
   tracker?: ReturnType<typeof trackRouteReads>;
   matchRoute: MatchRoute;
   cacheRoute: Route;
@@ -398,8 +401,9 @@ async function loadBuildInputs({
     throw new Error("No routes found");
   }
 
+  const routeOutputs = new Map<string, boolean | undefined>();
   if (!incremental) {
-    return { plugins, prepareTasks, router, routerTasks, routes };
+    return { plugins, prepareTasks, router, routerTasks, routes, routeOutputs };
   }
 
   const rendererDependencyInfo = await timeBuildPhase(
@@ -425,6 +429,7 @@ async function loadBuildInputs({
   return {
     globalDependencyTasks,
     indexCache,
+    routeOutputs,
     plugins,
     prepareTasks,
     rendererDependencyInfo,
@@ -503,6 +508,7 @@ async function runCachedBuildTasks(
     incrementalCacheEnabled: config.incremental,
     nextIncrementalCacheRoutes,
     globalDependencyTasks: buildInputs.globalDependencyTasks,
+    routeOutputs: buildInputs.routeOutputs,
     rendererDependencyInfo: buildInputs.rendererDependencyInfo,
     onProgress: config.onProgress,
     routeConcurrency: config.routeConcurrency,
@@ -533,7 +539,7 @@ async function finishNodeBuild({
     runTaskQueue({
       benchmark,
       outputDirectory: config.outputDirectory,
-      tasks: await finishPlugins(buildInputs.plugins),
+      tasks: await finishPlugins(buildInputs.plugins, buildInputs.routeOutputs),
     })
   );
 
@@ -650,6 +656,7 @@ function singleRouter(plugins: BuildPlugins) {
 }
 
 async function runBuildTasks({
+  routeOutputs,
   benchmark,
   buildDiagnostics,
   cwd,
@@ -667,9 +674,13 @@ async function runBuildTasks({
   tasks,
 }: RunBuildTasksOptions) {
   const globalFingerprint = globalDependencyTasks
-    ? await timeBuildPhase(benchmark, "globalDependencyHash", () =>
-      hashNormalizedDependencyTasks(cwd, globalDependencyTasks)
-    )
+    ? await timeBuildPhase(benchmark, "globalDependencyHash", async () => {
+      const dependencies = await hashNormalizedDependencyTasks(cwd, globalDependencyTasks);
+      const assets = await Promise.all(plugins.flatMap(({ api }) =>
+        api.assetFingerprint ? [api.assetFingerprint()] : []
+      ));
+      return dependencies && assets.length ? JSON.stringify([dependencies, assets]) : dependencies;
+    })
     : null;
   let cacheHits = 0;
   let routesBuilt = 0;
@@ -689,6 +700,7 @@ async function runBuildTasks({
       owner?.api.canReuseBeforeMatch?.(task.payload.url, owner.context),
     );
     const result = await processBuildTask({
+      routeOutputs,
       benchmark,
       buildDiagnostics,
       cwd,
@@ -770,6 +782,7 @@ function trackRouteReads(
 }
 
 async function processBuildTask({
+  routeOutputs,
   benchmark,
   buildDiagnostics,
   cwd,
@@ -815,6 +828,8 @@ async function processBuildTask({
   );
 
   if (cacheRestore) {
+    const entry = nextIncrementalCacheRoutes[task.payload.url];
+    routeOutputs.set(entry.outputPaths[0], entry.noindex);
     return { cacheHit: true, routeBuilt: false };
   }
 
@@ -830,6 +845,7 @@ async function processBuildTask({
     };
   }
   await buildRouteOutput({
+    routeOutputs,
     benchmark,
     buildDiagnostics,
     cacheRoute,
@@ -872,6 +888,7 @@ async function prepareRouteBuildInput(
 }
 
 async function buildRouteOutput({
+  routeOutputs,
   benchmark,
   buildDiagnostics,
   cacheRoute,
@@ -918,6 +935,9 @@ async function buildRouteOutput({
       url,
     })
   );
+  const noindex = writeResult.outputPath.endsWith(".html") &&
+    hasNoindexRobotsMeta(renderResult.markup);
+  routeOutputs.set(writeResult.outputPath, noindex);
   if (!incrementalCacheEnabled) {
     recordRouteBenchmark({ benchmark, routeStartTime, url, writeResult });
     return;
@@ -943,6 +963,7 @@ async function buildRouteOutput({
   const reads = tracker?.reads();
   await timeBuildPhase(benchmark, "cacheUpdate", () =>
     updateRouteBuildCache({
+      noindex,
       cwd,
       dependencyTasks,
       globalFingerprint,

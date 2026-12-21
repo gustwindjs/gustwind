@@ -1,16 +1,21 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import type { LoadApi } from "../types.ts";
 
 // Import scanning and incremental fingerprinting share a build's source snapshot.
 // Never share traversal state: it depends on the root and on cycles.
-const sources = new AsyncLocalStorage<Map<string, ReturnType<typeof parseModule>>>();
+const sources = new AsyncLocalStorage<{
+  cache: Map<string, Promise<ReturnType<typeof describeModule>>>;
+  indexFile?: LoadApi["indexFile"];
+}>();
 
-export function withModuleSources<T>(build: () => Promise<T>) {
-  return sources.run(new Map(), build);
+export function withModuleSources<T>(build: () => Promise<T>, indexFile?: LoadApi["indexFile"]) {
+  return sources.run({ cache: new Map(), indexFile }, build);
 }
 
 export function readModuleSource(path: string) {
-  const cache = sources.getStore();
+  const cache = sources.getStore()?.cache;
   const existing = cache?.get(path);
   if (existing) return existing;
   const pending = parseModule(path);
@@ -19,7 +24,13 @@ export function readModuleSource(path: string) {
 }
 
 async function parseModule(path: string) {
-  const source = await readFile(path, "utf8");
+  const index = sources.getStore()?.indexFile;
+  return index
+    ? index(path, "gustwind:module:v1", describeModule)
+    : describeModule(await readFile(path, "utf8"));
+}
+
+function describeModule(source: string) {
   const specifiers = new Set<string>();
   const staticImportPattern =
     /(?:import|export)\s+(?:type\s+)?(?:[\s\w{},*$]*?\s+from\s+)?["']([^"']+)["']/g;
@@ -30,5 +41,5 @@ async function parseModule(path: string) {
       if (match[1]) specifiers.add(match[1]);
     }
   }
-  return { source, specifiers: [...specifiers] };
+  return { digest: createHash("sha256").update(source).digest("hex"), specifiers: [...specifiers] };
 }
