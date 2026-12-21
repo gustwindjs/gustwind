@@ -23,6 +23,7 @@ import {
   readIncrementalBuildCache,
   removeDeletedRouteOutputs,
   restoreIncrementalBuildCacheArchive,
+  withDependencyCache,
   writeIncrementalBuildCache,
 } from "../utilities/incrementalBuildCache.ts";
 import { isDebugEnabled } from "../utilities/runtime.ts";
@@ -161,7 +162,9 @@ async function buildNode(options: BuildNodeOptions): Promise<BuildNodeResult> {
   const releaseBuildLock = await acquireBuildLock(config.outputDirectory);
 
   try {
-    return await runNodeBuild(config);
+    return config.incremental
+      ? await withDependencyCache(() => runNodeBuild(config))
+      : await runNodeBuild(config);
   } finally {
     await releaseBuildLock();
     await stopModuleBundler();
@@ -302,9 +305,11 @@ async function prepareNodeBuild(config: BuildNodeRunConfig) {
       preservesCurrentOutput: config.preservesCurrentOutput,
     })
   );
-  await timeBuildPhase(benchmark, "restoreCacheArchive", () =>
-    restorePreviousCacheArchive(config)
-  );
+  if (config.previousCache?.source.kind === "http") {
+    await timeBuildPhase(benchmark, "restoreCacheArchive", () =>
+      restorePreviousCacheArchive(config)
+    );
+  }
 
   return benchmark;
 }
@@ -337,11 +342,13 @@ async function prepareBuildOutputDirectory({
 
 async function loadBuildInputs({
   cwd,
+  incremental,
   outputDirectory,
   pluginDefinitions,
   routeConcurrency,
 }: {
   cwd: string;
+  incremental: boolean;
   outputDirectory: string;
   pluginDefinitions: PluginOptions[];
   routeConcurrency: number;
@@ -370,6 +377,10 @@ async function loadBuildInputs({
 
   if (!routes) {
     throw new Error("No routes found");
+  }
+
+  if (!incremental) {
+    return { plugins, prepareTasks, router, routerTasks, routes };
   }
 
   const rendererDependencyInfo = await timeBuildPhase(
@@ -518,6 +529,7 @@ async function finishNodeBuild({
         writeIncrementalBuildCache(
           config.outputDirectory,
           nextIncrementalCacheRoutes,
+          config.preservesCurrentOutput ? config.previousCache?.cache : undefined,
         ),
     );
   }
@@ -691,7 +703,7 @@ async function processBuildTask({
     benchmark,
     buildDiagnostics,
   );
-  const cacheRestore = await timeBuildPhase(benchmark, "cacheRestore", () =>
+  const cacheRestore = incrementalCache && await timeBuildPhase(benchmark, "cacheRestore", () =>
     restoreRouteBuildFromCache({
       cwd,
       globalFingerprint,
@@ -775,19 +787,6 @@ async function buildRouteOutput({
         url,
       }),
   );
-  const dependencyTasks = await timeBuildPhase(
-    benchmark,
-    "routeDependencyNormalization",
-    async () =>
-      normalizeDependencyTasks(
-        matchDependencyTasks.concat(
-          getComponentDependencyTasks(rendererDependencyInfo, matchedRoute.layout),
-          renderDependencyTasks,
-        ),
-        cwd,
-      ),
-  );
-
   await timeBuildPhase(benchmark, "renderTasks", () =>
     runTaskQueue({
       benchmark,
@@ -803,6 +802,23 @@ async function buildRouteOutput({
       outputDirectory,
       url,
     })
+  );
+  if (!incrementalCacheEnabled) {
+    recordRouteBenchmark({ benchmark, routeStartTime, url, writeResult });
+    return;
+  }
+
+  const dependencyTasks = await timeBuildPhase(
+    benchmark,
+    "routeDependencyNormalization",
+    async () =>
+      normalizeDependencyTasks(
+        matchDependencyTasks.concat(
+          getComponentDependencyTasks(rendererDependencyInfo, matchedRoute.layout),
+          renderDependencyTasks,
+        ),
+        cwd,
+      ),
   );
   const outputPaths = getRouteOutputPaths(
     writeResult.outputPath,

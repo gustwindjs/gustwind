@@ -1,4 +1,5 @@
 export {
+  withDependencyCache,
   CACHE_MANIFEST_PATH,
   clearCachedOutputs,
   hashDependencyTasks,

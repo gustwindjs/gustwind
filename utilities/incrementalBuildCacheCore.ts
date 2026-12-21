@@ -1,13 +1,16 @@
 import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { fingerprint } from "./buildCache.ts";
-import type { Dirent } from "node:fs";
-import { brotliCompress, brotliDecompress } from "node:zlib";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createReadStream, createWriteStream, type Dirent } from "node:fs";
+import { pipeline } from "node:stream/promises";
+import { constants, createBrotliCompress, brotliDecompress } from "node:zlib";
 import {
   cp,
   mkdir,
   readFile,
   readdir,
+  rename,
   rm,
   stat,
   writeFile,
@@ -23,7 +26,6 @@ const CACHE_ARCHIVE_PATH = path.join(".gustwind", "build-cache.tar.br");
 const MISSING_DEPENDENCY_HASH = "(missing)";
 const TAR_BLOCK_SIZE = 512;
 const TAR_TYPE_FILE = "0";
-const brotliCompressAsync = promisify(brotliCompress);
 const brotliDecompressAsync = promisify(brotliDecompress);
 const dependencyTaskTypes = new Set([
   "listDirectory",
@@ -118,6 +120,15 @@ async function fetchCacheSourceFile(
   return Buffer.from(await response.arrayBuffer());
 }
 
+const dependencyCache = new AsyncLocalStorage<{
+  hashes: Map<string, Promise<string | null>>;
+  modules: Map<string, ReturnType<typeof readModuleSource>>;
+}>();
+
+function withDependencyCache<T>(build: () => Promise<T>) {
+  return dependencyCache.run({ hashes: new Map(), modules: new Map() }, build);
+}
+
 async function hashDependencyTasks(cwd: string, tasks: DependencyTask[]) {
   const hash = createHash("sha256");
 
@@ -138,7 +149,15 @@ async function hashDependencyTask(cwd: string, task: DependencyTask) {
   const dependencyPath = resolveDependencyPath(cwd, task.payload.path);
   const hashDependency = dependencyTaskHashers[task.type];
 
-  return hashDependency(dependencyPath);
+  if (!dependencyPath) return null;
+  const hashes = dependencyCache.getStore()?.hashes;
+  const key = `${task.type === "loadJSON" ? "readTextFile" : task.type}:${dependencyPath}`;
+  const cached = hashes?.get(key);
+  if (cached) return cached;
+
+  const pending = hashDependency(dependencyPath);
+  hashes?.set(key, pending);
+  return pending;
 }
 
 const dependencyTaskHashers: Record<
@@ -352,8 +371,18 @@ function toRelativeOutputPath(outputDirectory: string, outputPath: string) {
 async function writeIncrementalBuildCache(
   outputDirectory: string,
   routes: Record<string, IncrementalBuildRouteCacheEntry>,
+  previous?: IncrementalBuildCache,
 ) {
   const cachePath = path.join(outputDirectory, CACHE_MANIFEST_PATH);
+  // Only local hits keep the exact previous entry object.
+  if (
+    previous && isSupportedCacheArchive(previous.archive) &&
+    previous.archive.path === CACHE_ARCHIVE_PATH &&
+    Object.keys(previous.routes).length === Object.keys(routes).length &&
+    Object.entries(routes).every(([url, entry]) => previous.routes[url] === entry) &&
+    await archiveMatches(outputDirectory, previous.archive.hash)
+  ) return;
+
   const archive = await writeIncrementalBuildCacheArchive(
     outputDirectory,
     getCachedOutputPaths(routes),
@@ -403,6 +432,19 @@ async function restoreIncrementalBuildCacheArchive(
   }
 }
 
+async function archiveMatches(outputDirectory: string, expected: string) {
+  const hash = createHash("sha256");
+  try {
+    for await (const chunk of createReadStream(path.join(outputDirectory, CACHE_ARCHIVE_PATH))) {
+      hash.update(chunk);
+    }
+    return `sha256-${hash.digest("base64")}` === expected;
+  } catch (error) {
+    if (isMissingFileError(error)) return false;
+    throw error;
+  }
+}
+
 async function writeIncrementalBuildCacheArchive(
   outputDirectory: string,
   outputPaths: string[],
@@ -412,14 +454,27 @@ async function writeIncrementalBuildCacheArchive(
   }
 
   const archivePath = path.join(outputDirectory, CACHE_ARCHIVE_PATH);
-  const archive = await createTarBrotliArchive(outputDirectory, outputPaths);
-
   await mkdir(path.dirname(archivePath), { recursive: true });
-  await writeFile(archivePath, archive);
+  const temporary = `${archivePath}.tmp`;
+  const hash = createHash("sha256");
+  const compressor = createBrotliCompress({
+    params: { [constants.BROTLI_PARAM_QUALITY]: 5 },
+  });
+  compressor.on("data", (chunk) => hash.update(chunk));
+  try {
+    await pipeline(
+      tarChunks(outputDirectory, outputPaths),
+      compressor,
+      createWriteStream(temporary),
+    );
+    await rename(temporary, archivePath);
+  } finally {
+    await rm(temporary, { force: true });
+  }
 
   return {
     format: CACHE_ARCHIVE_FORMAT,
-    hash: hashArchive(archive),
+    hash: `sha256-${hash.digest("base64")}`,
     path: CACHE_ARCHIVE_PATH,
   };
 }
@@ -448,26 +503,22 @@ function hashArchive(archive: Buffer) {
   return `sha256-${createHash("sha256").update(archive).digest("base64")}`;
 }
 
-async function createTarBrotliArchive(
+async function* tarChunks(
   rootDirectory: string,
   outputPaths: string[],
 ) {
-  const chunks: Buffer[] = [];
-
   for (const outputPath of outputPaths) {
     if (!isSafeRelativeOutputPath(outputPath)) {
       continue;
     }
 
     const data = await readFile(path.join(rootDirectory, outputPath));
-    chunks.push(createTarFileHeader(outputPath, data.length));
-    chunks.push(data);
-    chunks.push(createTarPadding(data.length));
+    yield createTarFileHeader(outputPath, data.length);
+    yield data;
+    yield createTarPadding(data.length);
   }
 
-  chunks.push(Buffer.alloc(TAR_BLOCK_SIZE * 2));
-
-  return await brotliCompressAsync(Buffer.concat(chunks));
+  yield Buffer.alloc(TAR_BLOCK_SIZE * 2);
 }
 
 function createTarFileHeader(outputPath: string, size: number) {
@@ -480,7 +531,7 @@ function createTarFileHeader(outputPath: string, size: number) {
   writeTarOctal(header, 0, 108, 8);
   writeTarOctal(header, 0, 116, 8);
   writeTarOctal(header, size, 124, 12);
-  writeTarOctal(header, Math.floor(Date.now() / 1000), 136, 12);
+  writeTarOctal(header, 0, 136, 12);
   header.fill(0x20, 148, 156);
   writeTarString(header, TAR_TYPE_FILE, 156, 1);
   writeTarString(header, "ustar", 257, 6);
@@ -723,27 +774,31 @@ async function hashModule(
   }
 
   visitedPaths.add(modulePath);
-  const source = await readModuleSource(modulePath);
+  // Recursive hashes depend on the traversal's visited set. Share only parsing.
+  const modules = dependencyCache.getStore()?.modules;
+  const pending = modules?.get(modulePath) ?? readModuleSource(modulePath);
+  modules?.set(modulePath, pending);
+  const parsed = await pending;
 
-  if (source === undefined) {
+  if (!parsed) {
     return hashMissingDependency();
   }
 
   const hash = createHash("sha256");
 
-  hash.update(source);
+  hash.update(parsed.source);
   hash.update("\n");
 
-  return hashModuleImports(hash, modulePath, source, visitedPaths);
+  return hashModuleImports(hash, modulePath, parsed.specifiers, visitedPaths);
 }
 
 async function hashModuleImports(
   hash: ReturnType<typeof createHash>,
   modulePath: string,
-  source: string,
+  specifiers: string[],
   visitedPaths: Set<string>,
 ) {
-  for (const specifier of getImportSpecifiers(source)) {
+  for (const specifier of specifiers) {
     const specifierHash = await hashImportSpecifier(
       modulePath,
       specifier,
@@ -762,7 +817,8 @@ async function hashModuleImports(
 
 async function readModuleSource(modulePath: string) {
   try {
-    return await readFile(modulePath, "utf8");
+    const source = await readFile(modulePath, "utf8");
+    return { source, specifiers: getImportSpecifiers(source) };
   } catch (error) {
     if (isMissingFileError(error)) {
       return;
@@ -964,6 +1020,7 @@ function isMissingFileError(error: unknown): error is NodeJS.ErrnoException {
 }
 
 export {
+  withDependencyCache,
   CACHE_MANIFEST_PATH,
   clearCachedOutputs,
   hashDependencyTasks,

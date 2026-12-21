@@ -1,6 +1,8 @@
 import * as path from "node:path";
 // Note that this depends on --allow-ffi
 import sharp from "sharp";
+import { fingerprint } from "../../utilities/buildCache.ts";
+import { cachedBinaryAsset } from "../../utilities/persistentAssetCache.ts";
 import { htmlispToHTML } from "../../htmlisp/mod.ts";
 import type { Context, MatchRoute, Plugin, Send, Tasks } from "../../types.ts";
 
@@ -25,6 +27,7 @@ const plugin: Plugin<OgPluginOptions> = {
   },
   init: async (
     {
+      cwd,
       options: {
         layout,
         output = "og.png",
@@ -39,6 +42,18 @@ const plugin: Plugin<OgPluginOptions> = {
     }
 
     const ogLayout = await load.textFile(layout);
+    const pending = new Map<string, Promise<Buffer>>();
+
+    function renderPng(svg: string) {
+      const key = fingerprint(JSON.stringify(["png-v1", sharp.versions, svg]));
+      const existing = pending.get(key);
+      if (existing) return existing;
+      const image = cachedBinaryAsset(cwd, "og", key, "og.png", () =>
+        sharp(encoder.encode(svg)).png().toBuffer()
+      ).finally(() => pending.delete(key));
+      pending.set(key, image);
+      return image;
+    }
 
     return {
       beforeEachRender: async ({ url, matchRoute, context, send }) => {
@@ -48,6 +63,7 @@ const plugin: Plugin<OgPluginOptions> = {
           matchRoute,
           output,
           outputDirectory,
+          renderPng,
           send,
           skipExtensions,
           url,
@@ -64,6 +80,7 @@ async function createOgImageTasks(
     matchRoute,
     output,
     outputDirectory,
+    renderPng,
     send,
     skipExtensions,
     url,
@@ -73,6 +90,7 @@ async function createOgImageTasks(
     matchRoute: MatchRoute;
     output: string;
     outputDirectory: string;
+    renderPng: (svg: string) => Promise<Buffer>;
     send: Send;
     skipExtensions: string[];
     url: string;
@@ -83,7 +101,7 @@ async function createOgImageTasks(
   }
 
   const svg = await renderOgSvg({ context, layout, matchRoute, send, url });
-  const data = await sharp(encoder.encode(svg)).png().toBuffer();
+  const data = await renderPng(svg);
 
   return [{
     type: "writeFile",

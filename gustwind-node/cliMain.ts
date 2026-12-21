@@ -20,7 +20,7 @@ type CliArgs = {
   diagnosticsTop: number;
   help: boolean;
   input: string;
-  incremental: boolean;
+  incremental?: boolean;
   memoizeDataSources: boolean;
   output: string;
   port: number;
@@ -46,6 +46,7 @@ type CliOptionDefinition =
   | { kind: "port"; missing: string }
   | { kind: "string"; field: StringCliArg; missing: string };
 type BooleanCliArg =
+  | "incremental"
   | "develop"
   | "help"
   | "memoizeDataSources"
@@ -103,6 +104,7 @@ Options:
   -i, --input          Input directory for --serve (default: ./build).
   --memoize-data-sources
                        Reuses identical data-source calls during one build.
+  --incremental        Enables incremental route reuse during benchmarks.
   --no-incremental     Disables incremental route reuse for --build.
   --progress           Prints bounded route build progress checkpoints.
   -P, --plugins        Plugins definition path (default: plugins.json).
@@ -283,7 +285,7 @@ function createProgressBar(percent: number) {
 }
 
 function getBuildIncrementalMode(args: CliArgs, collectBenchmark: boolean) {
-  return collectBenchmark ? false : args.incremental;
+  return args.incremental ?? !collectBenchmark;
 }
 
 async function runBuildCommand(cliContext: CliExecutionContext) {
@@ -340,7 +342,7 @@ function shouldReportBuildSummary(args: CliArgs, buildResult: BuildResult) {
 }
 
 function createBuildSummaryMessage(args: CliArgs, buildResult: BuildResult) {
-  if (!args.incremental) {
+  if (!getBuildIncrementalMode(args, args.benchmark || args.diagnoseRoutes)) {
     return `Full build rebuilt ${buildResult.routesBuilt} routes.`;
   }
 
@@ -358,7 +360,10 @@ async function writeBenchmarkResult(
 
     await writeFile(
       benchmarkOutputPath,
-      JSON.stringify(buildResult.benchmark, null, 2) + "\n",
+      JSON.stringify({
+        ...buildResult.benchmark,
+        cacheHits: buildResult.cacheHits,
+      }, null, 2) + "\n",
     );
     console.log(
       `Benchmarked ${buildResult.benchmark.routesBuilt} routes in ${buildResult.benchmark.totalDurationMs}ms. Results written to ${benchmarkOutputPath}.`,
@@ -427,7 +432,6 @@ function createDefaultCliArgs(): CliArgs {
     diagnosticsTop: 5,
     help: false,
     input: "./build",
-    incremental: true,
     memoizeDataSources: false,
     output: "./build",
     port: 3000,
@@ -489,6 +493,7 @@ const CLI_OPTION_PARSERS: Record<string, CliOptionDefinition> = {
     missing: "Missing input directory",
   },
   "--no-incremental": { kind: "disableIncremental" },
+  "--incremental": { kind: "boolean", field: "incremental" },
   "-p": { kind: "port", missing: "Missing port" },
   "--port": { kind: "port", missing: "Missing port" },
   "--progress": { kind: "boolean", field: "progress" },

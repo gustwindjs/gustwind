@@ -1,6 +1,6 @@
 import * as path from "node:path";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
@@ -603,6 +603,19 @@ export const plugin = {
       ),
       ["docs.txt"],
     );
+
+    const archive = path.join(outputDirectory, firstManifest.archive.path);
+    const original = await readFile(archive);
+    await utimes(archive, 1, 1);
+    const rebuild = () => buildNode({ cwd, outputDirectory, pluginDefinitions });
+    assert.equal((await rebuild()).cacheHits, 2);
+    assert.equal((await stat(archive)).mtimeMs, 1000);
+    await writeFile(archive, "broken");
+    assert.equal((await rebuild()).cacheHits, 2);
+    assert.deepEqual(await readFile(archive), original);
+    await rm(archive);
+    assert.equal((await rebuild()).cacheHits, 2);
+    assert.deepEqual(await readFile(archive), original);
 
     await writeFile(path.join(cwd, "docs.txt"), "docs v2\n");
 

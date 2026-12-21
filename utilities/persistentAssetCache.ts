@@ -1,14 +1,42 @@
 import * as path from "node:path";
+import { randomUUID } from "node:crypto";
 import {
   copyFile,
   mkdir,
   readFile,
+  rename,
   rm,
   stat,
   writeFile,
 } from "node:fs/promises";
 
 const PERSISTENT_ASSET_CACHE_ROOT = path.join(".gustwind", "persistent-assets");
+
+async function cachedBinaryAsset(
+  cwd: string,
+  namespace: string,
+  key: string,
+  file: string,
+  generate: () => Promise<Buffer>,
+) {
+  const target = getPersistentAssetPath(cwd, namespace, key, file);
+  try {
+    return await readFile(target);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+
+  const data = await generate();
+  await mkdir(path.dirname(target), { recursive: true });
+  const temporary = `${target}.${randomUUID()}`;
+  try {
+    await writeFile(temporary, data);
+    await rename(temporary, target);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+  return data;
+}
 
 async function persistentAssetExists(
   cwd: string,
@@ -130,6 +158,7 @@ function normalizeRelativePaths(relativePaths: string[]) {
 }
 
 export {
+  cachedBinaryAsset,
   persistentAssetExists,
   readPersistentAssetText,
   restorePersistentAssets,

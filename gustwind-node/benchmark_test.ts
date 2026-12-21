@@ -186,6 +186,16 @@ export const plugin = {
     assert.equal(benchmark.schemaVersion, 1);
     assert.equal(benchmark.routesBuilt, 1);
     assert.equal(benchmark.routeResults[0].url, "/");
+    assert.ok(!benchmark.phaseSummary.some(({ name }: { name: string }) =>
+      ["globalDependencyHash", "routeDependencyNormalization", "writeIncrementalCache"].includes(name)
+    ));
+    const args = ["--benchmark", "--incremental", "--output", "./dist", "--benchmark-output", "./bench.json"];
+    assert.equal(await main(args), 0);
+    assert.equal(await main(args), 0);
+    const warm = JSON.parse(await readFile(path.join(cwd, "bench.json"), "utf8"));
+    assert.equal(warm.routesBuilt, 0);
+    assert.equal(warm.cacheHits, 1);
+    assert.ok(warm.phaseSummary.some(({ name }: { name: string }) => name === "writeIncrementalCache"));
     assert.match(logs.join("\n"), /Benchmarked 1 routes/);
     assert.match(logs.join("\n"), /Results written to/);
   } finally {

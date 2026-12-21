@@ -58,11 +58,13 @@ Production builds also render independent routes with bounded concurrency, defau
 
 Use `gustwind --build --progress` or `npm run build -- --progress` to print route completion counts while a production build runs.
 
-This repository now separates fast local builds from release builds. `npm run build` skips Pagefind indexing to keep first builds fast, while `npm run build:release` includes the search index and is the path used for deployment and browser tests.
+`npm run build` skips Pagefind indexing and Open Graph image generation. Use `npm run build:release` for deployment, browser tests, and previews that need search or social images. The OG plugin caches PNGs in `.gustwind/persistent-assets/og` by rendered SVG and Sharp versions. Clear this directory and run a full release build after changing system fonts.
 
 Independent `prepareBuild` and `finishBuild` hooks now also run in dependency layers, so global plugin work like asset preparation and release-only finishing steps can overlap when they do not depend on each other.
 
-That gives you a reproducible baseline for your own site instead of relying on generic claims. The current benchmark mode measures production builds; warm-cache runs and larger synthetic fixtures are still worth adding if you want tighter regression tracking over time.
+`--benchmark` defaults to a full rebuild. Add `--incremental` and run twice against the same output directory to measure reuse. The JSON includes `cacheHits` and `routesBuilt`. Unchanged local builds verify the compressed archive and skip rewriting it when every route is reused.
+
+`npm run benchmark:scenarios` compares fresh, unchanged, single-page, shared-component, and full builds on a temporary 50-page site, then measures fresh and unchanged builds on 1,000 pages. It checks route counts and writes `reports/benchmark-scenarios.json` with end-to-end CLI time, internal build time, and peak RSS.
 
 Sample benchmark for this repository on April 13, 2026. These numbers are machine-dependent and should be treated as an example, not a guarantee:
 
