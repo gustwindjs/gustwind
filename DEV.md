@@ -1,5 +1,8 @@
 # Development
 
+See the [1.0 stabilization checklist](STABILIZATION.md) for open issues,
+decisions and acceptance criteria.
+
 Use the Node CLI and `npm` scripts for the main site lifecycle commands.
 
 To test the CLI locally, use `node ./gustwind-node/cli.ts` with the appropriate flags, or the matching `npm` scripts such as `npm run build`, `npm run build:release`, `npm run dev`, and `npm run serve`.

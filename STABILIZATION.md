@@ -1,0 +1,93 @@
+# Gustwind 1.0 stabilization
+
+The goal is to let a site or plugin upgrade within 1.x without unexpected
+changes to documented behavior. Work through one issue at a time. Check an
+item only when its acceptance criteria are met, and record the evidence here
+or link to it. Product decisions below are proposals until agreed.
+
+## Release infrastructure
+
+- [ ] **S01 — Restore CI.** The [0.182.0 CI run](https://github.com/gustwindjs/gustwind/actions/runs/50835442296)
+  failed before any jobs ran. The action references lack repository names.
+  Verify the pinned upstream releases, lint the workflow, run the quality gate
+  locally and confirm a green GitHub run on a push or pull request.
+- [ ] **S02 — Make publication deliberate and recoverable.** The
+  [release run](https://github.com/gustwindjs/gustwind/actions/runs/50835442193)
+  also failed before any jobs ran. Gustwind 0.182.0 was published manually;
+  the workflow would also publish missing HTMLisp versions. Decide whether
+  the packages ship together and what triggers publication **before enabling it**.
+  Test a dry run, a repeat run and recovery after partial publication.
+  Verify npm provenance, tarball integrity and GitHub release notes. Document
+  trusted publishing, recovery and how to handle a bad release in [DEV.md](DEV.md).
+- [ ] **S03 — Resolve version and tag history.** The remote `v1.0.0` tag
+  already points to `f58d5c0e` (2026-06-03). Check npm version availability
+  independently. Choose an unambiguous tag and release-candidate convention
+  that preserves historical tags. Test the changelog range and update release tooling.
+
+## Public contracts
+
+- [ ] **S04 — Inventory the supported surface.** Reconcile the CLI, npm exports
+  in `scripts/build-npm-package.mjs`, declarations, plugin options and docs.
+  Classify each entry as stable, experimental or internal. Proposed stable core:
+  static builds, development preview, route configuration, data sources, core
+  plugins and HTMLisp. Decide separately on SSR, edge adapters, low-level AST
+  helpers, plugin bundling, remote caching and benchmark formats. Document runtime
+  requirements, deprecations, migration windows and what constitutes a breaking change.
+- [ ] **S05 — Verify the installed package and types.** Install packed tarballs
+  outside the checkout. Compile a strict TypeScript consumer, import every
+  supported subpath and run the installed CLI, Node API and a custom plugin.
+  Compare the public API with a reviewed baseline in CI. Exercise the supported
+  Node versions on Linux, macOS and Windows; document any exclusions.
+- [ ] **S06 — Specify plugin behavior.** Define required versus optional
+  dependencies, cycles, duplicate plugin names, route collisions, renderer
+  precedence, initialization order, task ordering and cleanup after failures.
+  Cover serial and parallel initialization and `afterWrite` in tests. Type
+  messages and replies in `types.ts` so an external plugin can be implemented
+  from the published declarations and guide alone.
+- [ ] **S07 — Specify HTMLisp.** Document expression scope, props, children,
+  slots, iteration, conditionals, utility arguments, escaping, trusted HTML
+  and errors. Run the examples as conformance tests for sync and async
+  rendering, noting intentional differences. Define compatibility between
+  standalone HTMLisp and the Gustwind exports.
+
+## Build and development reliability
+
+- [ ] **S08 — Compare incremental builds with clean builds.** Run reproducible,
+  seeded sequences of additions, edits, renames, deletions, configuration and
+  dependency changes. Compare all published paths and bytes, including search,
+  CSS, scripts and images. Document normalization for variable timestamps and
+  cache-only metadata. Report the seed, edit history and first differing file.
+- [ ] **S09 — Test recovery and ownership.** Exercise damaged and missing
+  caches, interrupted writes, overlapping builds, plugin removal and stale
+  remote outputs. Confirm recovery converges to clean output, unrelated files
+  survive incremental cleanup, and a failed build cannot publish a valid-looking
+  partial cache. Cover worker restarts and missed filesystem notifications.
+- [ ] **S10 — Set performance regression budgets.** Use `npm run benchmark:scenarios`
+  and representative sites to establish baselines for cold builds, warm builds,
+  single edits, peak memory and HTTP transfers. Choose tolerances from repeated
+  runs. Assert deterministic work counts separately from machine-dependent timings.
+- [ ] **S11 — Improve diagnostics and development recovery.** Exercise invalid
+  configuration, missing components, failed data sources and plugin exceptions.
+  Include the relevant file, route or plugin and a corrective action. Confirm
+  preview recovers after fixing the input without restarting the server.
+
+## Adoption and release candidate
+
+- [ ] **S12 — Test onboarding.** Reconcile the root and Node READMEs with the
+  stability policy. Maintain runnable examples for a minimal site, Markdown
+  content and a production site with styling, search, sitemap and social images.
+  Check that a new user can build and deploy from the guide in about 15 minutes.
+  Decide whether a starter CLI adds value over the existing template.
+- [ ] **S13 — Validate real migrations.** Build Gustwind's own site and at
+  least three external sites with the candidate. Suggested projects: Jster,
+  SurviveJS, Sidewind and Future Frontend. Record the revisions, package
+  versions, preview and production results, output differences and migration
+  steps. Obtain maintainer feedback before claiming adoption.
+- [ ] **S14 — Run the release candidate.** Freeze the stable surface, publish
+  migration notes and a candidate, and track at least four weeks of real use.
+  Restart the compatibility window if the stable API changes. Require green
+  release checks and no unresolved critical correctness or data-loss issues.
+  Record the final go/no-go decision and maintenance commitments.
+
+New rendering engines, hydration, distributed builds and additional platforms
+can be evaluated independently of these release criteria.
