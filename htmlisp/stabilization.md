@@ -27,5 +27,15 @@
   matched a local archive on official Node 24.24.0 with 0644 file modes.
   The isolated archive and full macOS Node 24 installed-package checks passed.
   The maintainer authorized proceeding directly to stable without a soak.
-- [ ] H09 Publish to `next`, verify provenance and integrity, then promote
-  a separately verified stable build to `latest`.
+- [x] H09 Publish standalone HTMLisp 1.0.0 to `latest`. npm rejected the
+  candidate before publication. After configuring trusted publishing for
+  `htmlisp`, the [stable workflow](https://github.com/gustwindjs/gustwind/actions/runs/50887679943)
+  published directly from `9097eec4` as authorized. The runtime and declarations
+  were byte-identical to the candidate. A clean `htmlisp@latest` install
+  resolved to 1.0.0 and passed the standalone tests. The npm SHA-512 and
+  [GitHub release asset](https://github.com/gustwindjs/gustwind/releases/tag/htmlisp-v1.0.0)
+  SHA-256 matched the locally reproduced archive. `npm audit signatures`
+  verified registry signatures and attestations for HTMLisp and `entities`.
+  [Provenance transparency log](https://search.sigstore.dev/?logIndex=4530769765).
+  All nine [release CI jobs](https://github.com/gustwindjs/gustwind/actions/runs/50887652752)
+  passed after retrying an unassigned macOS runner.

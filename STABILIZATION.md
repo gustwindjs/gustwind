@@ -13,7 +13,7 @@ or link to it. Product decisions below are proposals until agreed.
   `npm run quality:gate` passed locally (632 Node tests, seven browser tests).
   Updated `.nvmrc` to 24.24.0 for cssnano's Node requirement.
   [GitHub CI passed on Linux at 9054e174](https://github.com/gustwindjs/gustwind/actions/runs/50837192939).
-- [ ] **S02 — Make publication deliberate and recoverable.** The
+- [x] **S02 — Make publication deliberate and recoverable.** The
   [release run](https://github.com/gustwindjs/gustwind/actions/runs/50835442193)
   also failed before any jobs ran. Gustwind 0.182.0 was published manually.
   Decision: release Gustwind and HTMLisp independently. The manual workflow
@@ -24,8 +24,11 @@ or link to it. Product decisions below are proposals until agreed.
   [Gustwind 0.182.0](https://github.com/gustwindjs/gustwind/actions/runs/50838220028)
   and [HTMLisp 0.100.0](https://github.com/gustwindjs/gustwind/actions/runs/50838220159).
   Both builds differed from the existing npm tarballs. Neither was published.
-  Gustwind release evidence is in the candidate record below. Check provenance,
-  integrity and release notes on the next authorized HTMLisp publication.
+  Gustwind release evidence is in the candidate record below. The independent
+  [HTMLisp 1.0.0 release](https://github.com/gustwindjs/gustwind/releases/tag/htmlisp-v1.0.0)
+  includes migration notes and a changelog from `v0.141.0`. See the
+  [standalone checklist](htmlisp/stabilization.md) for registry installation,
+  integrity and provenance checks.
 - [x] **S03 — Resolve version and tag history.** Preserved `v1.0.0` at
   `f58d5c0e` (2026-06-03). On 2026-12-21 neither npm package listed `1.0.0`
   or a 1.0.0 candidate. Recheck at release time. [Tag policy](DEV.md#tags-and-release-notes):
