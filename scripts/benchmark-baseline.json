@@ -1,0 +1,95 @@
+{
+  "machine": "darwin arm64 Apple M4 Max v26.15.1",
+  "limits": {
+    "Large fresh: wallMs": {
+      "min": 192,
+      "median": 195,
+      "max": 205,
+      "limit": 225
+    },
+    "Large fresh: peakRssMB": {
+      "min": 87,
+      "median": 87,
+      "max": 89,
+      "limit": 96
+    },
+    "Large unchanged: wallMs": {
+      "min": 129,
+      "median": 130,
+      "max": 141,
+      "limit": 152
+    },
+    "Large unchanged: peakRssMB": {
+      "min": 64,
+      "median": 65,
+      "max": 67,
+      "limit": 72
+    },
+    "Single page: wallMs": {
+      "min": 109,
+      "median": 111,
+      "max": 112,
+      "limit": 128
+    },
+    "Single page: peakRssMB": {
+      "min": 52,
+      "median": 52,
+      "max": 54,
+      "limit": 58
+    },
+    "Collection body: wallMs": {
+      "min": 131,
+      "median": 133,
+      "max": 146,
+      "limit": 159
+    },
+    "Collection body: peakRssMB": {
+      "min": 65,
+      "median": 67,
+      "max": 68,
+      "limit": 74
+    },
+    "Large HTTP restore: wallMs": {
+      "min": 175,
+      "median": 178,
+      "max": 180,
+      "limit": 205
+    },
+    "Large HTTP restore: peakRssMB": {
+      "min": 72,
+      "median": 72,
+      "max": 73,
+      "limit": 80
+    },
+    "Large HTTP restore: transferBytes": {
+      "min": 307302,
+      "median": 307302,
+      "max": 307302,
+      "limit": 313449
+    },
+    "Docs cold: wallMs": {
+      "min": 1250,
+      "median": 1256,
+      "max": 1289,
+      "limit": 1445
+    },
+    "Docs cold: peakRssMB": {
+      "min": 389,
+      "median": 400,
+      "max": 407,
+      "limit": 440
+    },
+    "Docs warm: wallMs": {
+      "min": 128,
+      "median": 128,
+      "max": 133,
+      "limit": 148
+    },
+    "Docs warm: peakRssMB": {
+      "min": 54,
+      "median": 54,
+      "max": 57,
+      "limit": 60
+    }
+  }
+}

@@ -9,6 +9,26 @@ To test the CLI locally, use `node ./gustwind-node/cli.ts` with the appropriate 
 
 Generated HTML validation is available through `gustwind-node --validate --input ./build`, and `gustwind-node --build --validate` validates build output directly. The project-level shortcuts are `npm run validate:html` and `npm run build:node:check`.
 
+## Performance regression budgets
+
+CI runs `npm run benchmark:scenarios` for deterministic work counts: routes
+rebuilt and reused, collection parses, HTTP requests and restoration choices.
+Run `npm run benchmark:budgets` on an idle machine to compare five-run medians
+with [the reference measurements](scripts/benchmark-baseline.json). It runs
+all scenarios and builds the documentation site with `plugins.release.json`
+in five fresh copies of the tracked working files. The copies share installed
+dependencies but start without private asset caches. Each cold run must rebuild
+every route; its warm run must reuse every route.
+
+Wall time includes starting Node. Peak RSS is the CLI process's high-water
+mark in decimal MB. HTTP bytes count the 1,000-page manifest and compressed
+archive bodies, excluding headers. The limit adds twice the observed gap from
+median to maximum, with minimum allowances of 15% for time, 10% for memory
+and 2% for transfer size. The comparison is advisory when the OS, architecture,
+CPU model or Node version differs. Investigate regressions before running
+`npm run benchmark:budgets -- --calibrate` to replace the baseline; review
+the recorded minimum, median, maximum and limit in the change.
+
 ## Comparing clean and incremental builds
 
 `node --test gustwind-node/equivalence_test.ts` runs in the quality gate with

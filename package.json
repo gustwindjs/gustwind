@@ -22,6 +22,7 @@
     "release:local": "node ./scripts/release-local.mjs",
     "benchmark:markdown": "node ./scripts/benchmark-markdown-transforms.ts",
     "benchmark:scenarios": "node ./scripts/benchmark-scenarios.ts",
+    "benchmark:budgets": "node ./scripts/benchmark-budgets.mjs",
     "benchmark:build": "node ./gustwind-node/cli.ts --benchmark --clean --output ./.tmp-benchmark-build --benchmark-output ./benchmark-results.json",
     "diagnostics:readability": "fallow audit --max-crap 100 --quiet --no-cache",
     "diagnostics:health": "fallow health --score --hotspots --targets --quiet --no-cache",

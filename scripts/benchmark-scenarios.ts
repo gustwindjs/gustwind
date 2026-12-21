@@ -85,6 +85,7 @@ async function remoteRestore(archive: Buffer) {
     assert.match(await readFile(path.join(cwd, "restored/page-999/index.html"), "utf8"), /Updated/);
     results.push({
       name: "Large HTTP restore", wallMs, buildMs: report.totalDurationMs,
+      transferBytes: manifest.length + archive.length,
       rebuilt: report.routesBuilt, reused: report.cacheHits,
       peakRssMB: Math.round(report.peakMemoryRssBytes / 1e6), manifestBytes: manifest.length,
       restoreMs: report.phaseSummary.find(({ name }: { name: string }) => name === "restoreCacheArchive").durationMs,

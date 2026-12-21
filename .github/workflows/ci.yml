@@ -66,3 +66,6 @@ jobs:
 
       - name: Run quality gate
         run: npm run quality:gate
+
+      - name: Verify benchmark work counts and HTTP requests
+        run: npm run benchmark:scenarios

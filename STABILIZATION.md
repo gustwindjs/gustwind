@@ -82,10 +82,10 @@ or link to it. Product decisions below are proposals until agreed.
   manual restart after an unwatched external module changes. Nonempty output
   without a usable local manifest requires explicit cleanup. `benchmark_test.ts`
   checks refusal, `--clean` recovery and subsequent warm reuse.
-- [ ] **S10 — Set performance regression budgets.** Use `npm run benchmark:scenarios`
-  and representative sites to establish baselines for cold builds, warm builds,
-  single edits, peak memory and HTTP transfers. Choose tolerances from repeated
-  runs. Assert deterministic work counts separately from machine-dependent timings.
+- [x] **S10 — Set performance regression budgets.** [Five-run measurements](scripts/benchmark-baseline.json)
+  cover the documentation site, large builds, single edits, collections, RSS
+  and HTTP transfer size. [Budget checks](DEV.md#performance-regression-budgets)
+  compare medians locally; CI checks deterministic work separately.
 - [ ] **S11 — Improve diagnostics and development recovery.** Exercise invalid
   configuration, missing components, failed data sources and plugin exceptions.
   Include the relevant file, route or plugin and a corrective action. Confirm
