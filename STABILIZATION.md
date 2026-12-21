@@ -109,7 +109,7 @@ or link to it. Product decisions below are proposals until agreed.
   and [SurviveJS #22](https://github.com/survivejs/website-v3/pull/22) passed
   their hosted checks and merged with maintainer approval. Both sites retain
   the published 0.x dependency until a candidate is available.
-- [ ] **S14 — Run the release candidate.** Freeze the stable surface, publish
+- [x] **S14 — Run the release candidate.** Freeze the stable surface, publish
   migration notes and a candidate, and verify real-site use. The maintainer
   waived the initial four-week window for `1.0.0-rc.1` as recorded below.
   Restart the four-week window if the stable API changes. Require green
@@ -146,7 +146,17 @@ or link to it. Product decisions below are proposals until agreed.
   the [Node support, compatibility and deprecation commitments](PUBLIC_API.md).
   Both production builds passed. The four live SurviveJS feeds and sitemap
   parsed successfully. No critical correctness or data-loss issues are known.
-  Require green stable CI and a hosted dry run before publication to `latest`.
+  [All nine CI jobs](https://github.com/gustwindjs/gustwind/actions/runs/50870401310)
+  and the [hosted dry run](https://github.com/gustwindjs/gustwind/actions/runs/50870419937)
+  passed at `00c057b98fc9a3b5c26bb5704aefccfca56b0b57`.
+- 2026-12-21: [published](https://github.com/gustwindjs/gustwind/actions/runs/50874285056)
+  [gustwind@1.0.0](https://www.npmjs.com/package/gustwind/v/1.0.0) to `latest`.
+  `next` remains `1.0.0-rc.1`. The [GitHub release](https://github.com/gustwindjs/gustwind/releases/tag/gustwind-v1.0.0)
+  and [npm provenance](https://registry.npmjs.org/-/npm/v1/attestations/gustwind@1.0.0)
+  identify the tested commit. Both downloaded tarballs matched the hosted dry run:
+  `sha512-FY2dgMsRGLE2R3QoW0rrNb1qGyN5pyLJ3aEdY9lyC4KlFtD9p+tpvNyaJvbXlniuiJym0h0gKXoOgspnImA8vw==`.
+  Release notes cover the full range from `v0.182.0`. Historical `v1.0.0`
+  still resolves to `f58d5c0e`.
 
 New rendering engines, hydration, distributed builds and additional platforms
 can be evaluated independently of these release criteria.
