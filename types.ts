@@ -77,10 +77,10 @@ type PluginOptions = { parallelInit?: boolean } & ({
   // The idea is that the consumer can provide an already loaded module. This
   // is needed for environments like the browser or edge computing platforms.
   module: Plugin;
-  path: never;
+  path?: never;
   options: Record<string, unknown>;
 } | {
-  module: never;
+  module?: never;
   path: string;
   options: Record<string, unknown>;
 });

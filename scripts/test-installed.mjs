@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import baseline from "./package-exports.json" with { type: "json" };
+import { releaseInfo } from "./release-info.mjs";
+
+const root = path.resolve(import.meta.dirname, "..");
+const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-consumer-"));
+const npm = process.env.npm_execpath;
+assert.ok(npm, "Use npm run test:installed");
+function node(args, directory = cwd) {
+  return execFileSync(process.execPath, args, {
+    cwd: directory, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"],
+  });
+}
+
+try {
+  const archives = [];
+  const packages = await Promise.all(["gustwind", "htmlisp"].map((name) => releaseInfo(name)));
+  for (const { name, directory } of packages) {
+    node(["scripts/build-npm-package.mjs", name], root);
+    const [packed] = JSON.parse(node([npm, "pack", "--json", "--pack-destination", cwd],
+      path.join(root, directory)));
+    archives.push(`./${packed.filename}`);
+  }
+  await writeFile(path.join(cwd, "package.json"), '{"private":true,"type":"module"}');
+  node([npm, "install", "--engine-strict", "--no-audit", "--no-fund", "--prefer-offline", ...archives]);
+  const paths = [];
+  for (const { name, version } of packages) {
+    const pkg = JSON.parse(await readFile(path.join(cwd, "node_modules", name, "package.json")));
+    assert.equal(pkg.version, version);
+    paths.push(...Object.keys(pkg.exports).map((key) => name + key.slice(1)));
+  }
+  assert.deepEqual(paths.sort(), Object.keys(baseline).sort());
+  const checks = paths.map((key) => {
+    const exports = baseline[key].split(" ");
+    // Two internal helpers are currently visible only at runtime (see PUBLIC_API.md).
+    const declared = exports.filter((name) => !["deserializeRoutes", "buildSitemapXml"].includes(name));
+    return `{
+      const api = await import("${key}");
+      if (Object.keys(api).join(" ") !== "${exports.join(" ")}") throw Error("${key} exports");
+      void [${declared.map((name) => `api.${name}`).join(", ")}];
+    }`;
+  });
+  const fixture = await readFile(new URL("./installed-consumer.mts", import.meta.url), "utf8");
+  await writeFile(path.join(cwd, "consumer.mts"), [fixture, ...checks].join("\n"));
+  node([path.join(root, "node_modules/@typescript/native/bin/tsc"), "--strict",
+    "--module", "NodeNext", "--target", "ES2024", "--noEmit", "consumer.mts"]);
+  node(["consumer.mts"]);
+  assert.match(await readFile(path.join(cwd, "dist/index.html"), "utf8"), /Installed site/);
+  const version = node([npm, "exec", "--offline", "--", "gustwind", "--version"]);
+  assert.ok(version.includes(`gustwind@${packages[0].version}`), version);
+  console.log(`Verified ${paths.length} installed entry points, strict types, CLI, build, SSR and worker.`);
+} finally {
+  await rm(cwd, { recursive: true, force: true, maxRetries: 3 });
+}

@@ -41,11 +41,12 @@ or link to it. Product decisions below are proposals until agreed.
   are listed for S05–S06. SSR, edge adapters and plugin messaging are stable
   targets. Support Node 24 and 26 LTS. Deprecated APIs may be removed at
   the next major release.
-- [ ] **S05 — Verify the installed package and types.** Install packed tarballs
-  outside the checkout. Compile a strict TypeScript consumer, import every
-  supported subpath and run the installed CLI, Node API, SSR, edge adapter and a custom plugin.
-  Compare the public API with a reviewed baseline in CI. Exercise the supported
-  Node versions on Linux, macOS and Windows; document any exclusions.
+- [ ] **S05 — Verify the installed package and types.** `npm run test:installed`
+  passed on macOS with Node 26.15.1. Both tarballs installed outside the
+  checkout. Checked 23 entry points against `scripts/package-exports.json`,
+  strict TypeScript usage, CLI version, a custom renderer, static output,
+  SSR, worker response and standalone HTMLisp. Remaining: confirm the CI
+  matrix on Linux, macOS and Windows, including minimum versions on Linux.
 - [ ] **S06 — Specify plugin behavior.** Define required versus optional
   dependencies, cycles, duplicate plugin names, route collisions, renderer
   precedence, initialization order, task ordering and cleanup after failures.

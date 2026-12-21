@@ -25,10 +25,10 @@ old form throughout the current major. It may be removed in the next major
 without a minimum time or minor-release count. For urgent security fixes, publish an advisory with
 the affected versions and migration steps alongside the fix.
 
-Both npm packages are ESM and declare Node `>=24`. Gustwind's pinned
-`cssnano@10.2.0` narrows that to `^24.15.0 || >=26.0.0` for strict installs.
-CI uses 24.24.0. Support and test maintained Node 24 and 26 LTS lines,
-including the minimum supported patches, on Linux, macOS and Windows. Document
+Both npm packages are ESM. Gustwind targets `^24.15.0 || >=26.0.0` to
+match `cssnano@10.2.0` on strict installs. HTMLisp declares `>=24`.
+The quality gate uses 24.24.0. Test maintained Node 24 and 26 LTS lines
+on Linux, macOS and Windows, plus their minimum supported patches on Linux. Document
 any platform exclusions before 1.0. Raising a supported runtime minimum is
 a breaking change. Standalone HTMLisp has its own version and support policy.
 
@@ -171,17 +171,13 @@ standalone releases need separate compatibility checks under S07.
 
 ## Gaps to close before promising compatibility
 
-1. **S05:** compare the packed artifacts with this inventory. The root
-   declaration omits both Cloudflare manifest helpers, `onProgress` and
-   `memoizeDataSources`. Worker declarations omit `initRender`. The two
-   internal router and sitemap helpers exist at runtime only. Decide whether
-   to remove them or document and type them. Standalone HTMLisp ships no
-   declarations. Align Gustwind's engine metadata with strict installs.
-2. **S05–S06:** `PluginOptions` requires the unused alternative as `never`,
-   making ordinary object literals impossible to type. Most built-ins use
-   generic option records; the script declaration omits `cacheModules`.
-   Test the documented site configuration and an external plugin with strict
-   TypeScript. Separate public task types from internal worker events.
+1. **S05:** verify the installed packages across the CI matrix. `npm run
+   test:installed` checks the runtime export baseline and compiles a strict
+   consumer. The two internal router and sitemap helpers exist at runtime
+   only. Decide whether to remove them or document and type them.
+2. **S06:** most built-ins use generic option records. Type their options,
+   test the documented site configuration, and separate public task types
+   from internal worker events.
 3. **S07–S12:** test HTMLisp behavior, output equivalence and development
    recovery. Label experimental examples and publish the approved contract
    with the guides before the first candidate.

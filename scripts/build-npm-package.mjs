@@ -198,10 +198,8 @@ const targets = {
       bugs: rootPackage.bugs,
       homepage: rootPackage.homepage,
       keywords: ["ssg", "site-generation", "static-site-generator"],
-      engines: {
-        node: ">=24",
-      },
-      dependencies: rootPackage.dependencies,
+      engines: rootPackage.engines,
+      dependencies: { ...rootPackage.dependencies, esbuild: rootPackage.devDependencies.esbuild },
     },
     readmePath: path.join(rootDirectory, "gustwind-node", "README.md"),
   },
@@ -213,10 +211,11 @@ const targets = {
       version,
       type: "module",
       main: "./mod.js",
+      types: "./mod.d.ts",
       exports: {
         ".": "./mod.js",
       },
-      files: ["mod.js", "README.md", "LICENSE"],
+      files: ["mod.js", "**/*.d.ts", "README.md", "LICENSE"],
       description: "HTML combined with Lisp for fun and profit",
       license: rootPackage.license,
       repository: rootPackage.repository,
@@ -287,6 +286,8 @@ await cp(target.readmePath, path.join(target.outDirectory, "README.md"));
 
 if (targetName === "gustwind") {
   await writeGustwindDeclarations(target.outDirectory);
+} else {
+  await writeHtmlispDeclarations(target.outDirectory);
 }
 
 async function writeGustwindDeclarations(outDirectory) {
@@ -300,13 +301,7 @@ async function writeGustwindDeclarations(outDirectory) {
       ["./htmlisp/types.ts", "./htmlisp/types.js"],
     ]),
   );
-  await mkdir(path.join(outDirectory, "htmlisp"), { recursive: true });
-  await writeFile(
-    path.join(outDirectory, "htmlisp", "types.d.ts"),
-    rewriteDeclarationImports(htmlispTypesSource, [
-      ["../types.ts", "../types.js"],
-    ]),
-  );
+  await writeHtmlispDeclarations(path.join(outDirectory, "htmlisp"));
 
   await Promise.all(
     gustwindEntries
@@ -324,14 +319,16 @@ async function writeGustwindDeclarations(outDirectory) {
         ),
       ),
   );
-  await Promise.all(
-    gustwindHtmlispEntries.map(({ declaration, out }) =>
-      writeFile(
-        path.join(outDirectory, `${out}.d.ts`),
-        createHtmlispEntryDeclaration(declaration),
-      ),
-    ),
-  );
+}
+
+async function writeHtmlispDeclarations(directory) {
+  await mkdir(directory, { recursive: true });
+  await writeFile(path.join(directory, "types.d.ts"), htmlispTypesSource);
+  for (const { declaration, out } of gustwindHtmlispEntries) {
+    const file = path.join(directory, `${out.slice("htmlisp/".length)}.d.ts`);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, createHtmlispEntryDeclaration(declaration));
+  }
 }
 
 function rewriteDeclarationImports(source, replacements) {
@@ -364,6 +361,7 @@ function createScriptPluginDeclaration() {
     "export type ScriptEntryAssets = Record<string, ScriptEntryAsset>;",
     "",
     "export declare const plugin: Plugin<{",
+    "  cacheModules?: boolean;",
     "  scripts?: Scripts;",
     "  scriptAssets?: ScriptEntryAssets;",
     "  scriptsPath?: string[];",
@@ -375,6 +373,7 @@ function createScriptPluginDeclaration() {
 function createCloudflareWorkerDeclaration() {
   return [
     'import type { Plugin, Tasks } from "../../types.js";',
+    'export { initRender } from "../../mod.js";',
     "",
     "type PluginDefinition = [Plugin, Record<string, unknown>];",
     "type RenderFn = (",
@@ -486,8 +485,7 @@ function createHtmlispToHTMLSyncDeclaration() {
 
 function createAstToHTMLSyncDeclaration() {
   return [
-    'import type { Utilities } from "../../types.js";',
-    'import type { Components, Context, Element, HtmlispRenderOptions, HtmlispToHTMLParameters } from "../types.js";',
+    'import type { Components, Context, Element, HtmlispRenderOptions, HtmlispToHTMLParameters, Utilities } from "../types.js";',
     "",
     "export declare function astToHTMLSync(",
     "  ast: (string | Element)[],",
@@ -624,6 +622,13 @@ function createGustwindDeclaration() {
     "};",
     "",
     'export * from "./types.js";',
+    "type ManifestInput = { cwd: string; options: {",
+    "  components: { path: string; selection?: string[] }[];",
+    "  globalUtilitiesPath?: string;",
+    "  outputPath?: string;",
+    "} };",
+    "export declare function createCloudflareManifestSource(args: ManifestInput): Promise<string>;",
+    "export declare function generateCloudflareManifest(args: ManifestInput): Promise<string>;",
     "",
     "export type BuildCacheStorage = {",
     "  read(): Promise<string | undefined>;",
@@ -646,6 +651,11 @@ function createGustwindDeclaration() {
     "  bundlePlugins?: boolean;",
     "  cacheFrom?: string;",
     "  routeConcurrency?: number;",
+    "  memoizeDataSources?: boolean;",
+    "  onProgress?: (event: {",
+    "    cacheHits: number; completedRoutes: number; routesBuilt: number;",
+    '    status: "rebuilt" | "reused"; totalRoutes: number; url: string;',
+    "  }) => void;",
     "}): Promise<BuildNodeResult>;",
     "",
     "export declare function initNodeRender(args: {",

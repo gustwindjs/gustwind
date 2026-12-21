@@ -74,9 +74,14 @@ async function stamp(file: string) {
 export async function preparePluginBundles(
   cwd: string, definitions: PluginOptions[], key: string, index: IndexCache,
 ): Promise<PluginOptions[]> {
-  if (!definitions.length || definitions.some(({ path: file }) =>
-    !file || /^(https?|file):/.test(file) || path.relative(cwd, path.resolve(cwd, file)).startsWith("..")
-  )) return definitions;
+  if (!definitions.length) return definitions;
+  const inputs: string[] = [];
+  for (const { path: file } of definitions) {
+    if (!file || /^(https?|file):/.test(file)) return definitions;
+    const input = path.resolve(cwd, file);
+    if (path.relative(cwd, input).startsWith("..")) return definitions;
+    inputs.push(input);
+  }
   const snapshot = await index.snapshot<Bundle>("plugin-bundle:v2");
   let bundle = snapshot.value;
   if (bundle?.key !== key || !(await mapWithConcurrency(bundle.files, 16, async ([file, old]) =>
@@ -84,7 +89,6 @@ export async function preparePluginBundles(
   )).every(Boolean)) {
     const { build, stop } = await import("esbuild");
     const outdir = path.resolve(cwd, ".gustwind/plugins");
-    const inputs = definitions.map(({ path: file }) => path.resolve(cwd, file));
     try {
       const result = await build({
         absWorkingDir: path.resolve(cwd), platform: "node", target: "node24",

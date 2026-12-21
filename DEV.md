@@ -55,6 +55,19 @@ Make sure you have a recent version of Node installed and then run `npm install 
 
 There's [a good overview of Netlify edge functions](https://docs.netlify.com/edge-functions/overview/) and [Netlify serverless functions](https://docs.netlify.com/functions/overview/). Also [the tutorial on how to generate OG images on the fly is handy](https://www.netlify.com/blog/dynamically-generate-open-graph-image-variants/).
 
+## Installed package checks
+
+Run `npm run test:installed` after changing package metadata, exports or
+declarations. It builds and packs both packages, installs them into a temporary
+directory outside the checkout with strict engine checks, compiles a strict
+TypeScript consumer and exercises the installed CLI, build, SSR and worker.
+It needs npm registry access or a populated cache. Run it separately from
+`npm run quality:gate` because both rebuild the package directories.
+
+Review changes to `scripts/package-exports.json` against [the 1.x policy](PUBLIC_API.md).
+The baseline checks exact runtime names. `scripts/installed-consumer.mts`
+checks representative signatures; add a usage example when extending the API.
+
 ## Publishing to npm
 
 Gustwind and standalone HTMLisp ship independently. For Gustwind, bump the
