@@ -2,13 +2,91 @@ import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
 import {
+  createSend,
   finishPlugins,
   importPlugins,
   preparePlugins,
 } from "./plugins.ts";
 import type { PluginDefinition } from "./pluginsCore.ts";
-import type { PluginOptions } from "../types.ts";
+import type { Plugin, PluginOptions } from "../types.ts";
+import { initRender } from "../render-runtime/mod.ts";
+import { initNodeRender } from "../gustwind-node/mod.ts";
 import { initLoadApi } from "../load-adapters/node.ts";
+
+function configured(modules: Plugin[], parallelInit = false) {
+  return importPlugins({
+    cwd: process.cwd(), mode: "production", outputDirectory: "", initLoadApi,
+    pluginDefinitions: modules.map((module) => ({ module, options: {}, parallelInit })),
+  });
+}
+
+test("build and render entry points reject invalid graphs before init", async () => {
+  const started: string[] = [];
+  function plugin(name: string, dependsOn?: string[], optionalDependencies?: string[]): Plugin {
+    return {
+      meta: { name, description: name, dependsOn, optionalDependencies },
+      init() { started.push(name); return {}; },
+    };
+  }
+  const cases: [Plugin[], RegExp][] = [
+    [[plugin("a"), plugin("a")], /Duplicate plugin name "a"/],
+    [[plugin("a", ["b"])], /"a" requires missing plugin "b"/],
+    [[plugin("a", ["a"])], /cycle.*a/],
+    [[plugin("a", ["b"]), plugin("b", [], ["a"])], /cycle.*a, b/],
+  ];
+  for (const [modules, error] of cases) {
+    await assert.rejects(configured(modules), error);
+    await assert.rejects(configured(modules, true), error);
+    await assert.rejects(initRender(modules.map((module) => [module, {}])), error);
+    await assert.rejects(initNodeRender({
+      cwd: process.cwd(), initialPlugins: modules.map((module) => [module, {}]),
+    }), error);
+  }
+  assert.deepEqual(started, []);
+});
+
+test("optional dependencies order parallel init and transitive afterWrite hooks only when present", async () => {
+  const events: string[] = [];
+  function plugin(name: string, optionalDependencies: string[]): Plugin {
+    return {
+      meta: { name, description: name, optionalDependencies },
+      init() {
+        events.push(name);
+        if (name === "bridge") return {};
+        return { async afterWrite() {
+          if (name === "base") await Promise.resolve();
+          events.push(`write:${name}`);
+        } };
+      },
+    };
+  }
+  const { plugins } = await configured([
+    plugin("child", ["bridge"]), plugin("bridge", ["base"]), plugin("base", ["missing"]),
+  ], true);
+  await finishPlugins(plugins, undefined, "afterWrite");
+  assert.deepEqual(events, ["base", "bridge", "child", "write:base", "write:child"]);
+});
+
+test("broadcasts start concurrently and retain configuration order and falsy replies", async () => {
+  const gate = Promise.withResolvers<void>();
+  const replies = [false, 0, "", null, [], undefined];
+  const { plugins } = await configured(replies.map((result, index) => ({
+    meta: { name: `p${index}`, description: "responder" },
+    init: () => ({
+      async onMessage() {
+        if (index === 0) await gate.promise;
+        if (index === replies.length - 1) gate.resolve();
+        return { result };
+      },
+    }),
+  })));
+  const send = createSend(plugins);
+  const message = { type: "getMeta", payload: undefined } as const;
+  assert.deepEqual(await send("*", message), [false, 0, "", null, []]);
+  assert.equal(await send("p0", message), false);
+  assert.equal(await send("unknown", { type: "ping", payload: undefined }), false);
+  await assert.rejects(async () => await send("unknown", message), /unknown.*does not exist/);
+});
 
 test("parallel init respects dependencies, sequential barriers and task order", async () => {
   const events: string[] = [];

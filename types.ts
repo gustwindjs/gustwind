@@ -93,7 +93,10 @@ type Plugin<O = Record<string, unknown>, C = Context> = {
   meta: {
     name: string;
     description: string;
+    // Required plugin names. Missing entries prevent startup.
     dependsOn?: string[];
+    // Apply the same ordering constraints when these plugins are present.
+    optionalDependencies?: string[];
   };
   init(args: PluginParameters<O>): Promise<PluginApi<C>> | PluginApi<C>;
 };

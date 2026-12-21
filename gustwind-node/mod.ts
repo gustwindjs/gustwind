@@ -7,13 +7,13 @@ import {
   createCloudflareManifestSource,
   generateCloudflareManifest,
 } from "./cloudflareManifest.ts";
-import { importPlugin } from "../gustwind-utilities/plugins.ts";
+import { initializeRenderPlugins } from "../gustwind-utilities/plugins.ts";
 import { initLoadApi as initNodeLoadApi } from "../load-adapters/node.ts";
 import {
   createRender,
   initRender,
 } from "../render-runtime/mod.ts";
-import type { RenderFn } from "../render-runtime/mod.ts";
+import type { PluginDefinition, RenderFn } from "../render-runtime/mod.ts";
 import {
   validateHtmlDirectory,
   validateHtmlDocument,
@@ -36,46 +36,15 @@ async function initNodeRender(
     cwd,
     outputDirectory,
     initLoadApi: initNodeLoadApi,
-    initialImportedPlugins: await Promise.all(
-      initialPlugins.map(([plugin, options]) =>
-        importInitialPlugin({
-          cwd,
-          plugin,
-          options,
-          outputDirectory,
-          initLoadApi: initNodeLoadApi,
-        })
-      ),
+    initialImportedPlugins: await initializeRenderPlugins(
+      await Promise.all(initialPlugins.map(async ([plugin, options]): Promise<PluginDefinition> => [
+        typeof plugin === "string"
+          ? await loadInitialPluginModule({ cwd, pluginPath: plugin, initLoadApi: initNodeLoadApi })
+          : plugin,
+        options,
+      ])),
+      { cwd, outputDirectory, initLoadApi: initNodeLoadApi },
     ),
-  });
-}
-
-async function importInitialPlugin(
-  {
-    cwd,
-    plugin,
-    options,
-    outputDirectory,
-    initLoadApi,
-  }: {
-    cwd: string;
-    plugin: Plugin | string;
-    options: Record<string, unknown>;
-    outputDirectory: string;
-    initLoadApi: InitLoadApi;
-  },
-) {
-  const pluginModule = typeof plugin === "string"
-    ? await loadInitialPluginModule({ cwd, pluginPath: plugin, initLoadApi })
-    : plugin;
-
-  return await importPlugin({
-    cwd,
-    pluginModule,
-    options,
-    outputDirectory,
-    initLoadApi,
-    mode: "production",
   });
 }
 

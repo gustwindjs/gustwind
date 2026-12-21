@@ -102,7 +102,7 @@ can return the documented tasks below without depending on the worker protocol.
   `DataSourcesApi`. Data sources use `init({ load, render, renderRaw, renderSync })`
   and operations with parameters, keyed by name or given as a named list.
 - `Plugin`, `PluginParameters`, `PluginApi`, `Mode`: `meta.name`,
-  `meta.description`, `meta.dependsOn`, `init` with `cwd`, `load`,
+  `meta.description`, `meta.dependsOn`, `meta.optionalDependencies`, `init` with `cwd`, `load`,
   `renderComponent`, `renderComponentSync`, `mode`, `outputDirectory`, `options`.
 - Hooks: `initPluginContext`, `prepareBuild`, `getAllRoutes`, `matchRoute`,
   `prepareContext`, `beforeEachRender`, `renderLayout`, `renderComponent`,
@@ -115,8 +115,8 @@ can return the documented tasks below without depending on the worker protocol.
   `Attributes`, `Utilities`, `Utility`, `GlobalUtilities`, `UtilityInitContext`.
 
 - Plugin messaging: `Send`, `sendMessages`, `onMessage`, `onTasksRegistered`
-  and documented message names, payloads and replies. S06 must specify and
-  test delivery order, unknown recipients, errors and reply types.
+  and documented message names, payloads and replies. See
+  [dependency and delivery rules](DEV.md#plugin-dependencies-and-messages).
 
 **Experimental:** `LoadApi.memoize`, `LoadApi.indexFile`,
 `MatchRoute.exists`, `assetFingerprint`,

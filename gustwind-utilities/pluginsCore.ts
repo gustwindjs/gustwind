@@ -19,6 +19,9 @@ import { isDebugEnabled } from "../utilities/runtime.ts";
 const DEBUG = isDebugEnabled();
 
 export type PluginDefinition = LoadedPlugin["plugin"];
+// Rendering uses legacy registration precedence. Broadcast replies follow the
+// original configuration, independent of registration and completion order.
+const broadcastOrder = new WeakMap<PluginDefinition[], PluginDefinition[]>();
 type PluginRouter = {
   getAllRoutes(options?: {
     buildDiagnostics?: BuildDiagnostics;
@@ -61,9 +64,6 @@ async function importPlugins({
     () => router.matchRoute,
   );
 
-  // TODO: Probably this logic should be revisited to make it more robust
-  // with dependency cycles etc.
-  // TODO: Validate that all plugin dependencies exist in configuration
   initialTasks = initialTasks.concat(
     await loadConfiguredPlugins({
       cwd,
@@ -114,6 +114,7 @@ async function loadConfiguredPlugins({
   const services = {
     cwd, outputDirectory, renderComponent, renderComponentSync, initLoadApi, mode,
   };
+  const groups: PluginInitializer[][] = [];
   for (const definitions of initializationGroups(pluginDefinitions)) {
     const group = await Promise.all(definitions.map(async (definition) => {
       const moduleTasks: Tasks = [];
@@ -132,13 +133,21 @@ async function loadConfiguredPlugins({
       };
     }));
 
+    groups.push(group);
+  }
+
+  validatePlugins([...loadedPluginDefinitions, ...groups.flat()]);
+  const configured = [...loadedPluginDefinitions];
+  for (const group of groups) {
     // Keep registration and task order independent of completion order.
     for (const { plugin, tasks } of await initializeGroup(group)) {
       for (const task of plugin.moduleTasks ?? []) tasksToRun.push(task);
       for (const task of tasks) tasksToRun.push(task);
       addPluginDefinition(loadedPluginDefinitions, plugin);
+      configured.push(plugin);
     }
   }
+  broadcastOrder.set(loadedPluginDefinitions, configured);
 
   return tasksToRun;
 }
@@ -159,13 +168,46 @@ type PluginInitializer = {
   initialize(): Promise<LoadedPlugin>;
 };
 
+function dependenciesOf(meta: Plugin["meta"]) {
+  return [...(meta.dependsOn ?? []), ...(meta.optionalDependencies ?? [])];
+}
+
+function validatePlugins(plugins: Pick<PluginDefinition, "meta">[]) {
+  const names = new Set<string>();
+  for (const { meta: { name } } of plugins) {
+    if (names.has(name)) throw new Error(`Duplicate plugin name "${name}"`);
+    names.add(name);
+  }
+  for (const { meta } of plugins) {
+    for (const dependency of meta.dependsOn ?? []) {
+      if (!names.has(dependency)) {
+        throw new Error(`Plugin "${meta.name}" requires missing plugin "${dependency}"`);
+      }
+    }
+  }
+  getDependencyLayers(plugins);
+}
+
+export async function initializeRenderPlugins(
+  definitions: [Plugin, Record<string, unknown>][],
+  services: Pick<ImportPluginInput, "cwd" | "outputDirectory" | "initLoadApi">,
+) {
+  const group = definitions.map(([pluginModule, options]) => ({
+    meta: pluginModule.meta,
+    initialize: () => importPlugin({ ...services, pluginModule, options, mode: "production" }),
+  }));
+  validatePlugins(group);
+  return initializeGroup(group);
+}
+
 async function initializeGroup(group: PluginInitializer[]) {
   if (group.length === 1) return [await group[0].initialize()];
   const pending = new Map<PluginInitializer, Promise<LoadedPlugin>>();
   // Schedule in dependency order, waiting only for each plugin's prerequisites.
   for (const layer of getDependencyLayers(group)) {
     for (const entry of layer) {
-      const dependencies = group.filter(({ meta }) => entry.meta.dependsOn?.includes(meta.name));
+      const names = dependenciesOf(entry.meta);
+      const dependencies = group.filter(({ meta }) => names.includes(meta.name));
       const ready = Promise.all(dependencies.map((dep) => pending.get(dep)!));
       pending.set(entry, ready.then(() => entry.initialize()));
     }
@@ -228,9 +270,9 @@ function addPluginDefinition(
   loadedPluginDefinitions: PluginDefinition[],
   plugin: PluginDefinition,
 ) {
-  const { dependsOn } = plugin.meta;
+  const dependsOn = dependenciesOf(plugin.meta);
   const dependencyIndex = loadedPluginDefinitions.findIndex(
-    ({ meta: { name } }) => dependsOn?.includes(name),
+    ({ meta: { name } }) => dependsOn.includes(name),
   );
 
   // If there are dependencies, make sure the plugin is evaluated last
@@ -758,7 +800,7 @@ async function applyAfterEachRenders({
 function createSend(plugins: PluginDefinition[]) {
   const send: Send = async (pluginName, message) => {
     if (pluginName === "*") {
-      return await sendToAllPlugins({ plugins, message, send });
+      return await sendToAllPlugins({ plugins: broadcastOrder.get(plugins) ?? plugins, message, send });
     }
 
     return await sendToPlugin({ plugins, pluginName, message, send });
@@ -778,16 +820,13 @@ async function sendToAllPlugins({
 }) {
   DEBUG && console.log("Send to all", message);
 
-  const messageResults = (
-    await Promise.all(
-      plugins.map((plugin) => notifyPlugin(plugin, message, send)),
-    )
-  ).filter(Boolean);
-
-  // @ts-expect-error Make typing more strict here
-  const sends = messageResults.flatMap((s) => s.send).filter(Boolean);
-  // @ts-expect-error Make typing more strict here
-  const results = messageResults.flatMap((s) => s.result).filter(Boolean);
+  const messageResults = await Promise.all(
+    plugins.map((plugin) => notifyPlugin(plugin, message, send)),
+  );
+  const sends = messageResults.flatMap((reply) => reply?.send ?? []);
+  const results = messageResults.flatMap((reply) =>
+    reply?.result === undefined ? [] : [reply.result]
+  );
 
   DEBUG && console.log("Send to all, received from plugins", sends, results);
 
@@ -936,9 +975,8 @@ async function runLifecycleHooksInDependencyLayers<T>({
 }) {
   let tasks: Tasks = [];
 
-  for (const layer of getDependencyLayers(
-    plugins.filter((plugin) => getHook(plugin)),
-  )) {
+  // A plugin without this hook can still link two transitive dependencies.
+  for (const layer of getDependencyLayers(plugins)) {
     const layerTasks = await Promise.all(
       layer.map(async (plugin) => {
         const hook = getHook(plugin);
@@ -968,7 +1006,7 @@ function getDependencyLayers<T extends Pick<PluginDefinition, "meta">>(plugins: 
 
   while (remaining.length) {
     const ready = remaining.filter(({ meta }) =>
-      (meta.dependsOn || []).every(
+      dependenciesOf(meta).every(
         (dependencyName) =>
           !pluginNames.has(dependencyName) ||
           !remaining.some(({ meta }) => meta.name === dependencyName),
@@ -977,7 +1015,7 @@ function getDependencyLayers<T extends Pick<PluginDefinition, "meta">>(plugins: 
 
     if (!ready.length) {
       throw new Error(
-        `Failed to resolve plugin lifecycle order for ${remaining
+        `Plugin dependency cycle blocks ${remaining
           .map(({ meta }) => meta.name)
           .join(", ")}`,
       );

@@ -49,13 +49,13 @@ or link to it. Product decisions below are proposals until agreed.
   at c7b6b2de](https://github.com/gustwindjs/gustwind/actions/runs/50841508275):
   the quality gate, Node 24.x and 26.x on Linux, macOS and Windows, and
   Node 24.15.0 and 26.0.0 on Linux.
-- [ ] **S06 — Specify plugin behavior.** Define required versus optional
-  dependencies, cycles, duplicate plugin names, route collisions, renderer
-  precedence, initialization order, task ordering and cleanup after failures.
-  Cover serial and parallel initialization and `afterWrite` in tests. Type
-  messages and replies in `types.ts`, specify delivery order, errors and
-  unknown recipients, and verify an external plugin can be implemented
-  from the published declarations and guide alone.
+- [ ] **S06 — Specify plugin behavior.** [Dependency and messaging rules](DEV.md#plugin-dependencies-and-messages)
+  cover required and optional dependencies, cycles, duplicate names, concurrent
+  broadcasts and ordered replies. `gustwind-utilities/plugins_test.ts` covers
+  serial and parallel initialization, SSR, and transitive `afterWrite` ordering.
+  Remaining: route collisions, renderer precedence, task ordering, cleanup
+  after failures, typed built-in options, messages and replies, and an external
+  plugin built from the published declarations and guide alone.
 - [ ] **S07 — Specify HTMLisp.** Document expression scope, props, children,
   slots, iteration, conditionals, utility arguments, escaping, trusted HTML
   and errors. Run the examples as conformance tests for sync and async

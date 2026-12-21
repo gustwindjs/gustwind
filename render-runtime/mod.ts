@@ -2,6 +2,7 @@ import {
   applyMatchRoutes,
   applyPlugins,
   importPlugins,
+  initializeRenderPlugins,
   preparePlugins,
 } from "../gustwind-utilities/plugins.ts";
 import { initLoadApi as initMemoryLoadApi } from "../load-adapters/memory.ts";
@@ -42,17 +43,9 @@ async function initRender(
     cwd: "",
     outputDirectory: "",
     initLoadApi,
-    initialImportedPlugins: await Promise.all(
-      initialPlugins.map(([plugin, options]) =>
-        importInitialPlugin({
-          cwd: "",
-          plugin,
-          options,
-          outputDirectory: "",
-          initLoadApi,
-        })
-      ),
-    ),
+    initialImportedPlugins: await initializeRenderPlugins(initialPlugins, {
+      cwd: "", outputDirectory: "", initLoadApi,
+    }),
   });
 }
 
@@ -102,44 +95,6 @@ async function createRender(
     }
 
     throw new Error(`Failed to render ${pathname}`);
-  };
-}
-
-async function importInitialPlugin(
-  {
-    cwd,
-    plugin,
-    options,
-    outputDirectory,
-    initLoadApi,
-  }: {
-    cwd: string;
-    plugin: Plugin;
-    options: Record<string, unknown>;
-    outputDirectory: string;
-    initLoadApi: InitLoadApi;
-  },
-): Promise<LoadedPlugin> {
-  const tasks: Tasks = [];
-  const api = await plugin.init({
-    cwd,
-    mode: "production",
-    options,
-    outputDirectory,
-    renderComponent: () => Promise.resolve(""),
-    renderComponentSync: () => "",
-    load: initLoadApi(tasks),
-  });
-
-  return {
-    plugin: {
-      meta: plugin.meta,
-      api,
-      context: api.initPluginContext ? await api.initPluginContext() : {},
-      moduleTasks: [],
-      tasks,
-    },
-    tasks,
   };
 }
 

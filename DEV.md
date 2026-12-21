@@ -55,6 +55,44 @@ Make sure you have a recent version of Node installed and then run `npm install 
 
 There's [a good overview of Netlify edge functions](https://docs.netlify.com/edge-functions/overview/) and [Netlify serverless functions](https://docs.netlify.com/functions/overview/). Also [the tutorial on how to generate OG images on the fly is handy](https://www.netlify.com/blog/dynamically-generate-open-graph-image-variants/).
 
+## Plugin dependencies and messages
+
+Give each plugin a unique `meta.name`. Declare dependencies by that name:
+
+```ts
+const meta = {
+  name: "site-index",
+  description: "Index pages using site metadata",
+  dependsOn: ["gustwind-meta-plugin"],
+  optionalDependencies: ["gustwind-tailwind-plugin"],
+};
+```
+
+Missing `dependsOn` entries, duplicate names and cycles stop startup before
+`init` runs. Plugin modules are loaded first, so keep module evaluation free
+of side effects. An absent optional dependency is ignored. When present it
+participates in ordering and cycle detection just like a required dependency.
+
+Serial initialization follows configuration order. Put prerequisites before
+their consumers across serial boundaries. Within each consecutive group of
+`parallelInit` plugins, and for the initial plugins passed to `initRender`
+or `initNodeRender`, a plugin waits for its dependencies to finish initializing.
+`prepareBuild`, `finishBuild` and `afterWrite` run in dependency layers, even
+when an intermediate plugin has no hook for that phase.
+
+`await send(name, message)` returns one handler's `result`. A targeted
+`{ type: "ping", payload: undefined }` checks presence without calling the
+handler. Other messages reject for a missing recipient or missing handler.
+Use `await send("*", message)` to notify handlers concurrently. Replies are
+in configuration order. Only `undefined` is omitted; `false`, `0`, `""`,
+`null` and array replies each occupy one slot. A handler failure rejects the
+broadcast; other handlers already running may still finish.
+
+**Migration:** move nonessential dependencies from `dependsOn` to
+`optionalDependencies` and guard optional sends with `ping`. Rename duplicate
+plugins and update references. Broadcast consumers that relied on flattened
+arrays should flatten their own results explicitly.
+
 ## Installed package checks
 
 Run `npm run test:installed` after changing package metadata, exports or
