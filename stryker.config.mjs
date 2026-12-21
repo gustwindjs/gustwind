@@ -49,6 +49,7 @@ const config = {
   },
   tsconfigFile: "tsconfig.json",
   typescriptChecker: {
+    // Stryker 10.2 needs the TS 6 compiler API. Project checks use @typescript/native.
     prioritizePerformanceOverAccuracy: true,
   },
 };

@@ -70,6 +70,7 @@ function createGustwindMdastPlugin(
 ) {
   return defineMdastPlugin({
     name: "gustwind-markdown-mdast",
+    options: { position: true },
     heading(node: Readonly<Heading>, ctx) {
       const text = ctx.textContent(node);
       const raw = node.position?.start.offset !== undefined && node.position.end.offset !== undefined
