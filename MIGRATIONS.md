@@ -1,4 +1,15 @@
-# Gustwind 1.0 migration trials
+# Gustwind migration trials
+
+## 1.1.0 compatibility check
+
+On 2026-12-21, clean builds in isolated copies of Jster `4f2ec32` and
+SurviveJS `190d7ef` compared the published `gustwind@1.0.0` archive with
+the locally packed 1.1.0 release on Node 26.15.1. All 5,300 Jster files and
+1,547 SurviveJS files matched by path and bytes after excluding internal
+`.gustwind` files, Jster's `built` meta tag and its Atom update timestamp.
+No site dependencies or deployments were changed outside the test copies.
+
+## 1.0 migration trials
 
 On 2026-12-21 we tested local packages labelled `1.0.0-rc.1` from `9e574565`
 plus the S13 changes below. This was an unpublished test build. We used

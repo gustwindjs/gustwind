@@ -18,11 +18,21 @@ The Node development path intentionally favors a simpler Vite full-reload workfl
 
 For strict npm installs, use Node.js 24.15+ on the 24.x line or Node.js 26+.
 See the [1.x compatibility policy](https://github.com/gustwindjs/gustwind/blob/main/PUBLIC_API.md)
-for the status of each entry point. The current release is still pre-1.0.
+for the status of each entry point.
 
 ```bash
 npm install gustwind
 ```
+
+### Upgrading from 1.0
+
+Gustwind 1.1 includes the HTMLisp rendering optimizations, bounded parser
+caches and component error traces. Escaping stays enabled by default.
+No separate `htmlisp` installation is required. The experimental `compile`
+export from `gustwind/htmlisp` validates complete templates and returns
+`render` and `renderSync`. Literal entity decoding is opt-in. See the
+[HTMLisp guide](https://github.com/gustwindjs/gustwind/blob/gustwind-v1.1.0/htmlisp/README.md#repeated-rendering)
+for examples, dynamic name restrictions and nesting limits.
 
 Follow the [first site walkthrough](https://github.com/gustwindjs/gustwind/tree/main/examples/first-site)
 to build a page, render Markdown and preview a production site with search.
