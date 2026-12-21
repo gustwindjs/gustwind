@@ -41,6 +41,10 @@ test("malformed bindings identify the attribute and source location", async () =
   const options = { htmlInput: '<div>\n  <span\n    &children="bad value" />\n</div>' };
   const failure = /&children on <span> at line 3, column 5/;
   assert.throws(() => compile(options.htmlInput), failure);
+  assert.throws(() => compile('<p\n &children="(get context a" />'), /Unclosed call.*line 2, column 2/);
+  assert.throws(() => compile('<p &children="(get props a))" />'), /Unexpected \)/);
+  assert.throws(() => compile(`<p &children="(concat 'abc)" />`), /Unclosed quote/);
+  assert.equal(compile(`<p &children="(concat '(')" />`).renderSync(), "<p>(</p>");
   assert.throws(() => htmlispToHTMLSync(options), failure);
   await assert.rejects(htmlispToHTML(options), failure);
 });
@@ -62,6 +66,29 @@ test("compiled trees retain no invocation state across eviction or async calls",
   assert.throws(() => template.renderSync(asyncOptions("async")), /Promise/);
   assert.deepEqual(await Promise.all(["a", "b"].map((s) => template.render(asyncOptions(s)))),
     ["<em>a</em>", "<em>b</em>"]);
+});
+
+test("prepared paths respect utility overrides, shadowing and missing values", async () => {
+  const template = compile('<a &href="item.url" &children="(get props item.name fallback)" />');
+  const options = { context: { item: { url: "/" } }, props: { item: { url: null } } };
+  assert.equal(template.renderSync(options), '<a href="/">fallback</a>');
+  assert.equal(await template.render({
+    ...options,
+    utilities: { resolve: async () => "/override", get: () => "custom" },
+  }), '<a href="/override">custom</a>');
+  assert.equal(template.renderSync({ props: { item: { name: 0, url: "/item" } } }),
+    '<a href="/item">0</a>');
+});
+
+test("component utilities are inherited without leaking sibling overrides", async () => {
+  const template = compile("<Left /><Right />");
+  const options = {
+    components: { Left: "<Label />", Right: "<Label />", Label: '<b &children="(message)" />' },
+    utilities: { message: () => "default" },
+    componentUtilities: { Left: { message: () => "left" } },
+  };
+  assert.equal(template.renderSync(options), "<b>left</b><b>default</b>");
+  assert.equal(await template.render(options), "<b>left</b><b>default</b>");
 });
 
 test("only template literals opt into entity decoding, before escaping", async () => {

@@ -4,7 +4,7 @@ import type { Context, HtmlispToHTMLParameters, Utilities } from "./types.ts";
 import { isRawHtml, raw } from "./utilities/rawHtml.ts";
 import { parseTag } from "./parsers/htmlisp/parseTag.ts";
 import { templateTree } from "./utilities/templateEntities.ts";
-import { renderTree, type RenderArguments } from "./utilities/astToHTML.ts";
+import { renderTree, staticRoot, type RenderArguments } from "./utilities/astToHTML.ts";
 
 function getHtmlInput({ htmlInput }: HtmlispToHTMLParameters) {
   if (!htmlInput) {
@@ -40,31 +40,46 @@ function createRenderUtilities(
 
 type Input = string | ReturnType<typeof parseTag>;
 
-function argumentsFor(input: Input, options: HtmlispToHTMLParameters, sync: boolean): RenderArguments {
+function renderInput(
+  input: Input, options: HtmlispToHTMLParameters, sync: boolean, inherited?: Utilities,
+) {
   const { context, props, componentUtilities, components, renderOptions } = options;
-  const ast = typeof input === "string" ? parseTag(input) : input;
-  const utilities = createRenderUtilities(options.utilities, (value) => {
+  const ast = templateTree(typeof input === "string" ? parseTag(input) : input, renderOptions);
+  const literal = staticRoot(ast, renderOptions);
+  if (literal !== undefined) return literal;
+  // Component parameters already contain a fresh, merged copy of the parent's
+  // utilities and overrides. Avoid rebuilding the same registry twice.
+  const utilities = inherited ?? createRenderUtilities(options.utilities, (value) => {
     if (isRawHtml(value)) return value;
     if (!value) return raw("");
     const child = { ...options, htmlInput: String(value) };
     return sync ? raw(htmlispToHTMLSync(child)) : htmlispToHTML(child).then(raw);
   });
-  return [
-    templateTree(ast, renderOptions), sync ? htmlispToHTMLSync : htmlispToHTML,
+  const args: RenderArguments = [
+    ast, sync ? nestedSync : nested,
     context, props, {}, utilities, componentUtilities, components ?? {}, renderOptions, [],
   ];
+  return sync ? renderTree(true, ...args) : renderTree(false, ...args);
 }
 
-export function renderParsedSync(input: Input, options: HtmlispToHTMLParameters) {
+function nestedSync(options: HtmlispToHTMLParameters) {
+  return renderParsedSync(getHtmlInput(options), options, options.utilities);
+}
+
+function nested(options: HtmlispToHTMLParameters) {
+  return renderParsed(getHtmlInput(options), options, options.utilities);
+}
+
+export function renderParsedSync(input: Input, options: HtmlispToHTMLParameters, inherited?: Utilities) {
   startRender(options.utilities, options.context);
-  const result = renderTree(true, ...argumentsFor(input, options, true));
+  const result = renderInput(input, options, true, inherited) as string;
   endRender(options.utilities, options.context);
   return result;
 }
 
-export async function renderParsed(input: Input, options: HtmlispToHTMLParameters) {
+export async function renderParsed(input: Input, options: HtmlispToHTMLParameters, inherited?: Utilities) {
   startRender(options.utilities, options.context);
-  const result = await renderTree(false, ...argumentsFor(input, options, false));
+  const result = await renderInput(input, options, false, inherited);
   endRender(options.utilities, options.context);
   return result;
 }

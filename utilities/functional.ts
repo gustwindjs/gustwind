@@ -65,12 +65,10 @@ function getNestedValue(
   defaultValue?: unknown,
 ) {
   let value = dataContext;
-  // TODO: What if the lookup fails?
-  keyParts.forEach((k) => {
-    if (isObject(value)) {
-      value = (value as Record<string, unknown>)[k];
-    }
-  });
+  for (const key of keyParts) {
+    if (!isObject(value)) break;
+    value = (value as Record<string, unknown>)[key];
+  }
 
   return getDefinedValue(value, defaultValue);
 }
@@ -92,4 +90,4 @@ function omit<V = unknown>(o: Record<string, V> | undefined, k: string) {
   return ret;
 }
 
-export { get, isObject, isString, isUndefined, omit };
+export { get, getNestedValue, isObject, isString, isUndefined, omit };

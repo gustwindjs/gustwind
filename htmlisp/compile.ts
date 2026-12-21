@@ -1,6 +1,6 @@
 import { getHtmlInput, renderParsed, renderParsedSync } from "./htmlispToHTMLShared.ts";
 import { parseTag } from "./parsers/htmlisp/parseTag.ts";
-import { attributesFor, templateFor } from "./utilities/template.ts";
+import { attributesFor, templateFor, validateBindings } from "./utilities/template.ts";
 import type { Element, HtmlispToHTMLParameters } from "./types.ts";
 
 type Options = Omit<HtmlispToHTMLParameters, "htmlInput">;
@@ -8,6 +8,7 @@ type Options = Omit<HtmlispToHTMLParameters, "htmlInput">;
 function prepare(nodes: (Element | string)[]) {
   for (const tag of nodes) {
     if (typeof tag === "string") continue;
+    validateBindings(tag);
     attributesFor(tag, templateFor(tag));
     prepare(tag.children);
   }

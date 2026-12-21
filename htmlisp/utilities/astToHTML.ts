@@ -1,4 +1,4 @@
-import type { Context, Element } from "../types.ts";
+import type { Context, Element, HtmlispRenderOptions } from "../types.ts";
 import { parseExpressions } from "./parseExpressions.ts";
 import { assertSyncResult } from "./applyUtilitySync.ts";
 import { renderElement } from "./renderElement.ts";
@@ -21,10 +21,6 @@ export type RenderArguments = [
   components?: RenderContext["components"], options?: RenderContext["renderOptions"],
   parentAst?: RenderContext["ast"],
 ];
-
-export async function astToHTML(...args: RenderArguments) {
-  return renderTree(false, ...args);
-}
 
 export function renderTree(sync: true, ...args: RenderArguments): string;
 export function renderTree(sync: false, ...args: RenderArguments): Output;
@@ -60,27 +56,39 @@ function nodes(scope: Scope, local?: Context): Output {
   return join(scope.ast, scope.sync, (tag) => renderTag(tag, scope, local));
 }
 
-function staticMarkup(tag: Element, scope: Scope): string {
+function staticMarkup(tag: Element, options?: HtmlispRenderOptions): string {
   let children = literalRawText(tag);
   if (children === undefined) {
     children = "";
     for (const child of tag.children) {
       children += typeof child === "string"
-        ? renderTextValue(child, scope.renderOptions)
-        : staticMarkup(child, scope);
+        ? renderTextValue(child, options)
+        : staticMarkup(child, options);
     }
   }
-  return renderElement(tag.attributes ?? {}, tag, children, scope.renderOptions);
+  return renderElement(tag.attributes ?? {}, tag, children, options);
+}
+
+function cachedMarkup(tag: Element, template: NonNullable<ReturnType<typeof templateFor>>, options?: HtmlispRenderOptions) {
+  const key = (options?.escapeByDefault ?? escapedByDefault) ? "escaped" : "unescaped";
+  return template[key] ??= staticMarkup(tag, options);
+}
+
+export function staticRoot(ast: RenderContext["ast"], options?: HtmlispRenderOptions) {
+  if (ast.length !== 1) return;
+  const tag = ast[0];
+  if (typeof tag === "string") return renderTextValue(tag, options);
+  const template = templateFor(tag);
+  if (template && isStatic(tag, template)) return cachedMarkup(tag, template, options);
 }
 
 function renderTag(tag: string | Element, scope: Scope, local?: Context): Output {
   if (typeof tag === "string") return renderTextValue(tag, scope.renderOptions);
   const template = templateFor(tag);
   if (template && isStatic(tag, template)) {
-    const key = (scope.renderOptions?.escapeByDefault ?? escapedByDefault) ? "escaped" : "unescaped";
-    return template[key] ??= staticMarkup(tag, scope);
+    return cachedMarkup(tag, template, scope.renderOptions);
   }
-  const component = isComponentTag(tag.type, scope.components);
+  const component = template?.component ?? isComponentTag(tag.type, scope.components);
   const entries = attributesFor(tag, template);
   const attrs = entries.length ? parseExpressions(
     entries, { context: scope.context ?? {}, props: scope.props ?? {}, local },
@@ -123,13 +131,17 @@ function renderComponent(
   const measure = scope.renderOptions?.onComponentRender;
   const start = measure ? performance.now() : 0;
   const component = getComponentOrThrow(tag, scope);
-  const slots = getSlotElements(tag);
+  const slots = tag.children.length ? getSlotElements(tag) : [];
   const fromFunction = typeof component === "function";
 
   function render(values: string[]): Output {
-    const pairs = slots.map((slot, i): [string, string] => [slot.attributes?.name as string, values[i]]);
-    assertNamedSlots(pairs);
-    const props = createComponentProps(tag, attrs, slotsToObject(pairs, !fromFunction), children, fromFunction, scope);
+    let slotProps = {};
+    if (slots.length) {
+      const pairs = slots.map((slot, i): [string, string] => [slot.attributes?.name as string, values[i]]);
+      assertNamedSlots(pairs);
+      slotProps = slotsToObject(pairs, !fromFunction);
+    }
+    const props = createComponentProps(tag, attrs, slotProps, children, fromFunction, scope);
     const input = typeof component === "function" ? component(props) : component;
     function done(output: string) {
       measure?.({ componentName: tag.type, durationMs: performance.now() - start });

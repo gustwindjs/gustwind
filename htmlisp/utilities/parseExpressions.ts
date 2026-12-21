@@ -3,8 +3,14 @@ import { applyUtility } from "./applyUtility.ts";
 import { applyUtilitySync, assertSyncResult } from "./applyUtilitySync.ts";
 import { getUtility } from "./applyUtilityShared.ts";
 import type { attributesFor } from "./template.ts";
+import { getNestedValue, isObject } from "../../utilities/functional.ts";
+import { getUtility as builtinGet, resolve } from "../defaultUtilityFunctions.ts";
 
 type Attributes = ReturnType<typeof attributesFor>;
+
+function read(source: unknown, path: string[]) {
+  return isObject(source) ? getNestedValue(source, path) : undefined;
+}
 
 function assign(result: Context, entry: Attributes[number], value: unknown) {
   const { key } = entry;
@@ -34,7 +40,16 @@ export function parseExpressions(
     if (call) {
       try {
         if (entry.leaf) {
-          value = getUtility(utilities, call).apply(context, call.parameters ?? []);
+          const fn = getUtility(utilities, call);
+          if (entry.path && call.utility === "resolve" && fn === resolve) {
+            value = read(context.local, entry.path) ??
+              read(context.props, entry.path) ??
+              read(context.context, entry.path);
+          } else if (entry.path && call.utility === "get" && fn === builtinGet && isObject(context[call.parameters![0] as string])) {
+            value = getNestedValue(context[call.parameters![0] as string], entry.path, call.parameters![2]);
+          } else {
+            value = fn.apply(context, call.parameters ?? []);
+          }
           if (sync) assertSyncResult(value, "Utility", call.utility);
         } else {
           value = sync ? applyUtilitySync(call, utilities, context) : applyUtility(call, utilities, context);
