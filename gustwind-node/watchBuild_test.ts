@@ -7,6 +7,40 @@ import * as path from "node:path";
 import { createInterface } from "node:readline";
 import test from "node:test";
 
+test("manual build sessions queue requests, reload on demand and drain on EOF", { timeout: 20000 }, async (t) => {
+  const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-session-"));
+  t.after(() => rm(cwd, { force: true, recursive: true }));
+  await writeFile(path.join(cwd, "plugins.json"), JSON.stringify({
+    plugins: [{ path: "./plugin.ts", options: {} }],
+  }));
+  await writeFile(path.join(cwd, "plugin.ts"), `
+    export const plugin = {
+      meta: { name: "session", description: "test" },
+      init() {
+        const page = { layout: "Page" };
+        return {
+          getAllRoutes: () => ({ routes: { "/": page }, tasks: [] }),
+          matchRoute: () => page,
+          renderLayout: () => "ready",
+        };
+      },
+    };`);
+  const child = spawn(process.execPath, [path.resolve("scripts/watch-build.ts"), "--session"], {
+    cwd, stdio: ["pipe", "pipe", "inherit"], signal: t.signal,
+  });
+  const exited = once(child, "exit");
+  let log = "";
+  child.stdout.on("data", (chunk) => { log += chunk; });
+  child.stdin.end("build\n\nrestart\nbuild\n");
+  assert.equal((await exited)[0], 0);
+  const pids = [...log.matchAll(/\[watch\] built .*pid (\d+)/g)].map((match) => match[1]);
+  assert.equal(pids.length, 4, log);
+  assert.equal(pids[0], pids[1]);
+  assert.notEqual(pids[1], pids[2]);
+  assert.equal(pids[2], pids[3]);
+  assert.equal(await readFile(path.join(cwd, "build/index.html"), "utf8"), "ready");
+});
+
 test("watch build reuses content workers and refreshes transitive modules", { timeout: 20000 }, async (t) => {
   const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-watch-"));
   t.after(() => rm(cwd, { force: true, recursive: true }));

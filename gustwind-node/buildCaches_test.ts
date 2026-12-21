@@ -44,6 +44,20 @@ async function fixture(t: TestContext) {
   return { file, put, read, run, configure };
 }
 
+test("erased type imports do not invalidate pages but runtime imports still do", async (t) => {
+  const { put, run } = await fixture(t);
+  await put("types.ts", "export type Name = string;");
+  await put("label.ts", 'import type { Name } from "./types.ts"; export const label: Name = "one";');
+  await run(0);
+  await put("types.ts", "export type Name = string | number;");
+  await run(1);
+  await put("label.ts", 'import type { Name } from "./types.ts"; export { name as label } from "./types.ts";');
+  await put("types.ts", 'export type Name = string; export const name = "hello";');
+  await run(0);
+  await put("types.ts", 'export type Name = string; export const name = "world";');
+  await run(0);
+});
+
 test("installed module metadata and project lockfiles invalidate cached pages", async (t) => {
   const { file, put, read, run } = await fixture(t);
   await mkdir(file("node_modules/example"), { recursive: true });

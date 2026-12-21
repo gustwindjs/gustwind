@@ -54,6 +54,7 @@
     "typecheck": "npm run typecheck:code && npm run typecheck:e2e",
     "quality:gate": "npm run typecheck && npm run test:unit && npm run test:node:render && npm run test:node:worker && npm run test:node:router && npm run test:node:plugins && npm run test:node:site && npm run test:node:runtime && npm run test:node:validate && npm run test:node:vite && npm run test:node:benchmark && npm run test:node:package && npm run build:node:check && npm run test:node:dev && npm run test:node:serve && npm run test:e2e",
     "watch:build": "node ./scripts/watch-build.ts",
+    "build:session": "node ./scripts/watch-build.ts --session",
     "cf:build": "./build.sh",
     "cf:deploy": "npm run cf:build && wrangler deploy",
     "cf:dev": "wrangler dev",

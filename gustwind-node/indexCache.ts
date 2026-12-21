@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { deserialize, serialize } from "node:v8";
@@ -6,6 +7,23 @@ import type { Tasks } from "../types.ts";
 import { recordTask } from "../utilities/taskLogContext.ts";
 
 type Entry = { stamp: string; digest: string; value: unknown };
+
+// Only the watch worker may reuse code without a fresh stat. Its supervisor
+// replaces the process on code/configuration changes, just like Node's ESM cache.
+const watched = new AsyncLocalStorage<{ root: string; entries: Map<string, Entry> }>();
+export const ignoredWatchPath = /(^|[/\\])(?:\.git|\.gustwind|node_modules|build|reports|\.release|\.wrangler|\.netlify|test-results|playwright-report)(?:[/\\]|$)/;
+
+export function createWatchedModuleIndex(cwd: string) {
+  const session = { root: path.resolve(cwd) + path.sep, entries: new Map<string, Entry>() };
+  return <T>(run: () => T) => watched.run(session, run);
+}
+
+function watchedEntries(file: string, version: string) {
+  if (!version.startsWith("gustwind:module:") || !/\.[cm]?[jt]sx?$/.test(file)) return;
+  const session = watched.getStore();
+  if (!session || !file.startsWith(session.root) || ignoredWatchPath.test(file.slice(session.root.length))) return;
+  return session.entries;
+}
 
 // Keep parsed source data private, outside the published output directory.
 // The build lock serializes writers for this output.
@@ -36,6 +54,13 @@ export function createIndexCache(cwd: string, output: string) {
       const absolute = path.resolve(cwd, source);
       if (tasks) recordTask(tasks, { type: "readTextFile", payload: { path: absolute, type: "" } });
       const key = JSON.stringify([absolute, version]);
+      const modules = watchedEntries(absolute, version);
+      const known = modules?.get(key);
+      if (known) {
+        next.set(key, known);
+        digests.set(absolute, known.digest);
+        return known.value as T;
+      }
       const [old, info] = await Promise.all([
         previous ??= restore(),
         stat(absolute, { bigint: true }),
@@ -43,6 +68,7 @@ export function createIndexCache(cwd: string, output: string) {
       const stamp = `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
       const entry = next.get(key) ?? old.get(key);
       if (entry?.stamp === stamp && entry.digest) {
+        modules?.set(key, entry);
         next.set(key, entry);
         digests.set(absolute, entry.digest);
         return entry.value as T;
@@ -50,7 +76,9 @@ export function createIndexCache(cwd: string, output: string) {
       const bytes = await readFile(absolute);
       const digest = createHash("sha256").update(bytes).digest("hex");
       const value = await parse(bytes.toString("utf8"));
-      next.set(key, { stamp, digest, value });
+      const parsed = { stamp, digest, value };
+      next.set(key, parsed);
+      modules?.set(key, parsed);
       digests.set(absolute, digest);
       changed = true;
       return value;

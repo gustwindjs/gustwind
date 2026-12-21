@@ -31,7 +31,7 @@ export function readModuleSource(path: string) {
 async function parseModule(path: string) {
   const index = sources.getStore()?.indexFile;
   return index
-    ? index(path, "gustwind:module:v2", (source) => describeModule(source, path))
+    ? index(path, "gustwind:module:v3", (source) => describeModule(source, path))
     : describeModule(await readFile(path, "utf8"), path);
 }
 
@@ -45,6 +45,10 @@ function describeModule(source: string, path: string) {
   if (path.endsWith(".cjs")) patterns.push(/\brequire\(\s*["']([^"']+)["']\s*\)/g);
   for (const pattern of patterns) {
     for (const match of source.matchAll(pattern)) {
+      // Entire type-only declarations are erased. Mixed declarations and
+      // separate dynamic imports of the same path still count at runtime.
+      if (pattern === staticImportPattern &&
+        /^(?:import|export)\s+type\s+(?:[{*]|[\w$]+\s+from\b)/.test(match[0])) continue;
       if (match[1]) specifiers.add(match[1]);
     }
   }

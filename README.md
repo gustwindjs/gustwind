@@ -88,6 +88,10 @@ Use `gustwind --build --progress` or `npm run build -- --progress` to print rout
 
 `npm run watch:build` keeps a Node process ready for incremental builds of this project into `./build`. It batches changes for 75 ms and runs one build at a time. Content edits reuse the worker. Code and configuration changes restart it, including edits to transitive modules within the project. Workers also restart after failures, 50 builds or 512 MiB RSS. Restart the watcher manually after changing dependencies outside the project or in `node_modules`.
 
+Use `npm run build:session` for on-demand builds with the same worker. Press Enter or send `build` on its own line for each build. `restart` replaces the worker and builds, and `quit` or EOF drains queued requests before exiting. File changes alone do not trigger builds in this mode. A failed request sets a nonzero session exit status.
+
+Both workers keep parsed module dependencies for watched project code across content edits. This relies on filesystem change notifications. Use `restart` after dependency installation, symlink target changes or missed events. One-shot builds still check file metadata on every run. Entire `import type` and `export type` declarations are excluded from runtime dependency traversal.
+
 The site indexes Markdown paths and front matter. Article bodies are read when rendering the article. Set `routesOnly: true` on the sitemap plugin to use rendered paths and cached robots flags. Leave it off to include HTML or XML copied into the output by other plugins.
 
 This site enables `cacheContent` for Tailwind and `cacheModules` for scripts. These options use the same file metadata checks as `load.indexFile`. Only enable `cacheContent` for deterministic setup modules whose content patterns depend on tracked files. The site uses `source(none)` and explicit HTML, JavaScript and TypeScript globs relative to `site/tailwindSetup.ts` to keep generated output out of source discovery. Include any new class sources in those globs. The cache includes the npm lockfile, and changes to generated asset names invalidate page output.
