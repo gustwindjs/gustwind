@@ -41,12 +41,14 @@ or link to it. Product decisions below are proposals until agreed.
   are listed for S05–S06. SSR, edge adapters and plugin messaging are stable
   targets. Support Node 24 and 26 LTS. Deprecated APIs may be removed at
   the next major release.
-- [ ] **S05 — Verify the installed package and types.** `npm run test:installed`
+- [x] **S05 — Verify the installed package and types.** `npm run test:installed`
   passed on macOS with Node 26.15.1. Both tarballs installed outside the
   checkout. Checked 23 entry points against `scripts/package-exports.json`,
   strict TypeScript usage, CLI version, a custom renderer, static output,
-  SSR, worker response and standalone HTMLisp. Remaining: confirm the CI
-  matrix on Linux, macOS and Windows, including minimum versions on Linux.
+  SSR, worker response and standalone HTMLisp. [All nine CI jobs passed
+  at c7b6b2de](https://github.com/gustwindjs/gustwind/actions/runs/50841508275):
+  the quality gate, Node 24.x and 26.x on Linux, macOS and Windows, and
+  Node 24.15.0 and 26.0.0 on Linux.
 - [ ] **S06 — Specify plugin behavior.** Define required versus optional
   dependencies, cycles, duplicate plugin names, route collisions, renderer
   precedence, initialization order, task ordering and cleanup after failures.
