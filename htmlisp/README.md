@@ -33,8 +33,8 @@ Errors thrown by utilities propagate to the caller in both modes.
 
 ## Standalone 1.0 reference
 
-Use Node.js 24 or newer with ES modules. To test the candidate after it is
-published, install `htmlisp@1.0.0-rc.1`. Save this as `example.mjs` and run
+Use Node.js 24 or newer with ES modules. Install with
+`npm install htmlisp@1`. Save this as `example.mjs` and run
 `node example.mjs`:
 
 ```js
@@ -183,8 +183,7 @@ and attribute separators now throw. Syntactically valid names such as
 `onclick` still require an application policy. Raw values bypass escaping
 even in attributes; never put trusted HTML fragments in attribute values.
 
-Starting with 1.0 candidates, both renderers escape text and attribute
-values by default. Each package switches at its own 1.0 release. To preview
+In 1.0, both renderers escape text and attribute values by default. To preview
 the change in 0.x, enable `escapeByDefault`:
 
 ```ts

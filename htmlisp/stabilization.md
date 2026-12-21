@@ -22,6 +22,10 @@
   installed entry points and all 14 local benchmark checks on Node 26.15.1.
   The local release tarball passed a separate standalone installation and
   `node scripts/publish-release.mjs htmlisp` dry run.
-- [ ] H08 Verify a candidate tarball and hosted release dry run.
+- [x] H08 Verify a candidate tarball and hosted release dry run.
+  [Hosted dry run](https://github.com/gustwindjs/gustwind/actions/runs/50883641535)
+  matched a local archive on official Node 24.24.0 with 0644 file modes.
+  The isolated archive and full macOS Node 24 installed-package checks passed.
+  The maintainer authorized proceeding directly to stable without a soak.
 - [ ] H09 Publish to `next`, verify provenance and integrity, then promote
   a separately verified stable build to `latest`.
