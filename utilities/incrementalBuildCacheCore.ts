@@ -78,6 +78,7 @@ type IncrementalBuildCacheSource =
     }
   | {
       readArchive?: (name: string) => Promise<Buffer | undefined>;
+      individualBudget?: number;
       verified?: Map<string, { stamp: string; digest: string }>;
       kind: "http";
       rootUrl: string;
@@ -432,6 +433,16 @@ async function restoreCachedOutput(
     return;
   }
 
+  if (cacheSource.individualBudget) {
+    cacheSource.individualBudget--;
+    const individual = await fetchCachedOutput(cacheSource, outputPath).catch(() => undefined);
+    if (individual) {
+      await writeFile(targetPath, individual);
+      return;
+    }
+    // Archive-only deployments cannot serve individual paths.
+    cacheSource.individualBudget = 0;
+  }
   const data = await cacheSource.readArchive?.(toTarPath(outputPath));
   if (!data) {
     await writeFile(targetPath, await fetchCachedOutput(cacheSource, outputPath));
@@ -525,9 +536,11 @@ function prepareIncrementalBuildCacheArchive(
 }
 
 async function archiveMatches(outputDirectory: string, expected: string) {
+  const file = path.join(outputDirectory, CACHE_ARCHIVE_PATH);
   const hash = createHash("sha256");
   try {
-    for await (const chunk of createReadStream(path.join(outputDirectory, CACHE_ARCHIVE_PATH))) {
+    if (await rememberArchive(file, expected)) return true;
+    for await (const chunk of createReadStream(file)) {
       hash.update(chunk);
     }
     return `sha256-${hash.digest("base64")}` === expected;
@@ -535,6 +548,15 @@ async function archiveMatches(outputDirectory: string, expected: string) {
     if (isMissingFileError(error)) return false;
     throw error;
   }
+}
+
+async function rememberArchive(file: string, digest: string) {
+  const remember = dependencyCache.getStore()?.rememberOutput;
+  if (!remember) return false;
+  const info = await stat(file, { bigint: true });
+  if (!info.isFile()) return false;
+  const stamp = `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
+  return remember(CACHE_ARCHIVE_PATH, stamp, digest);
 }
 
 async function writeIncrementalBuildCacheArchive(
@@ -564,9 +586,11 @@ async function writeIncrementalBuildCacheArchive(
     await rm(temporary, { force: true });
   }
 
+  const digest = `sha256-${hash.digest("base64")}`;
+  await rememberArchive(archivePath, digest);
   return {
     format: CACHE_ARCHIVE_FORMAT,
-    hash: `sha256-${hash.digest("base64")}`,
+    hash: digest,
     path: CACHE_ARCHIVE_PATH,
   };
 }

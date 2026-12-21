@@ -1,7 +1,6 @@
 import * as path from "node:path";
 import { fingerprint } from "../../utilities/buildCache.ts";
 import { cachedBinaryAsset } from "../../utilities/persistentAssetCache.ts";
-import { htmlispToHTML } from "../../htmlisp/htmlispToHTML.ts";
 import type { Context, MatchRoute, Plugin, Send, Tasks } from "../../types.ts";
 
 const encoder = new TextEncoder();
@@ -39,7 +38,9 @@ const plugin: Plugin<OgPluginOptions> = {
       throw new Error("gustwind-og-plugin requires a layout option");
     }
 
-    const ogLayout = await load.textFile(layout);
+    const ogLayout = load.indexFile
+      ? await load.indexFile(path.resolve(cwd, layout), "og:layout:v1", (source) => source)
+      : await load.textFile(layout);
     const pending = new Map<string, Promise<Buffer>>();
 
     async function renderPng(svg: string) {
@@ -127,6 +128,7 @@ async function renderOgSvg(
     url: string;
   },
 ) {
+  const { htmlispToHTML } = await import("../../htmlisp/htmlispToHTML.ts");
   const meta = await loadOgMeta(send);
   const { components, componentUtilities, utilities } =
     await loadRendererContext(send, matchRoute, url);

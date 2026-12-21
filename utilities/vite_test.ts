@@ -104,6 +104,20 @@ document.body.append(root);
     assert.equal(firstResult.entryFiles.hello, secondResult.entryFiles.hello);
     await access(path.join(secondOutputDirectory, secondResult.entryFiles.hello.slice(1)));
     await access(path.join(secondOutputDirectory, ".vite", "manifest.json"));
+    const cached = path.join(cwd, ".gustwind/persistent-assets/vite-test/test-cache-key");
+    const name = firstResult.entryFiles.hello.slice(1);
+    const original = await readFile(path.join(firstOutputDirectory, name));
+    const rebuild = () => buildClientAssets({
+      cwd, entries: { hello: "./client/hello.ts" }, minify: false,
+      outputDirectory: secondOutputDirectory, persistentCache,
+    });
+    for (const damaged of [name, ".vite/manifest.json", "integrity.json"]) {
+      const target = path.join(cached, damaged);
+      await writeFile(target, Buffer.alloc((await readFile(target)).length, 32));
+      assert.equal((await rebuild()).cacheHit, false);
+      assert.deepEqual(await readFile(path.join(secondOutputDirectory, name)), original);
+      assert.equal((await rebuild()).cacheHit, true);
+    }
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import * as path from "node:path";
 import { readFile } from "node:fs/promises";
 import {
-  readPersistentAssetText,
+  readAssetManifest,
   restorePersistentAssets,
   writePersistentAssets,
 } from "./persistentAssetCache.ts";
@@ -114,16 +114,17 @@ async function restoreCachedClientAssets(
     persistentCache: ClientAssetPersistentCache;
   },
 ): Promise<ClientAssetBuildResult | undefined> {
-  const cachedManifest = await readCachedManifest({
+  const cached = await readCachedManifest({
     cacheKey: persistentCache.key,
     cwd,
     manifestPath,
     namespace: persistentCache.namespace,
   });
 
-  if (!cachedManifest) {
+  if (!cached) {
     return;
   }
+  const { manifest: cachedManifest, integrity } = cached;
 
   const relativePaths = collectManifestOutputPaths({
     absoluteEntries,
@@ -138,6 +139,7 @@ async function restoreCachedClientAssets(
       persistentCache.key,
       outputDirectory,
       relativePaths,
+      integrity,
     )
   ) {
     return;
@@ -403,9 +405,11 @@ async function readCachedManifest(
   },
 ) {
   try {
-    return JSON.parse(
-      await readPersistentAssetText(cwd, namespace, cacheKey, manifestPath),
-    ) as Record<string, ClientAssetManifestChunk>;
+    const cached = await readAssetManifest(cwd, namespace, cacheKey, manifestPath);
+    if (cached) return {
+      manifest: JSON.parse(cached.text) as Record<string, ClientAssetManifestChunk>,
+      integrity: cached.integrity,
+    };
   } catch {
     return;
   }

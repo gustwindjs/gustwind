@@ -53,11 +53,13 @@ export const plugin = {
 
 async function remoteRestore(archive: Buffer) {
   const manifest = await readFile(path.join(cwd, "dist/.gustwind/build-cache.json"));
+  const first = await readFile(path.join(cwd, "dist/page-0/index.html"));
   const requests: string[] = [];
   const server = createServer((request, response) => {
     requests.push(request.url ?? "");
     if (request.url === "/.gustwind/build-cache.json") response.end(manifest);
     else if (request.url === "/.gustwind/build-cache.tar.br") response.end(archive);
+    else if (request.url === "/page-0/index.html") response.end(first);
     else response.writeHead(404).end();
   });
   server.listen(0, "127.0.0.1");
@@ -81,6 +83,25 @@ async function remoteRestore(archive: Buffer) {
       peakRssMB: Math.round(report.peakMemoryRssBytes / 1e6), manifestBytes: manifest.length,
       restoreMs: report.phaseSummary.find(({ name }: { name: string }) => name === "restoreCacheArchive").durationMs,
     });
+    requests.length = 0;
+    const page = path.join(cwd, "components/Page.html");
+    const source = await readFile(page);
+    await writeFile(page, "<html><body>Changed</body></html>");
+    const sparseStart = performance.now();
+    await promisify(execFile)(process.execPath, [
+      path.join(root, "gustwind-node/cli.ts"), "--benchmark", "--output", "./sparse",
+      "--incremental", "--cache-from", `http://127.0.0.1:${address.port}`,
+    ], { cwd });
+    const sparse = JSON.parse(await readFile(path.join(cwd, "benchmark-results.json"), "utf8"));
+    assert.deepEqual(requests, ["/.gustwind/build-cache.json", "/page-0/index.html"]);
+    assert.equal(sparse.cacheHits, 1);
+    assert.deepEqual(await readFile(path.join(cwd, "sparse/page-0/index.html")), first);
+    results.push({
+      name: "Sparse HTTP restore", wallMs: Math.round(performance.now() - sparseStart),
+      buildMs: sparse.totalDurationMs, rebuilt: sparse.routesBuilt, reused: sparse.cacheHits,
+      peakRssMB: Math.round(sparse.peakMemoryRssBytes / 1e6),
+    });
+    await writeFile(page, source);
     requests.length = 0;
     const shared = path.join(cwd, "components/Shared.html");
     const original = await readFile(shared);

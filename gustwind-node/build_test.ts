@@ -858,7 +858,8 @@ export const plugin = {
     const rebuild = () => buildNode({ cwd, outputDirectory, pluginDefinitions, cacheArchive: true });
     assert.equal((await rebuild()).cacheHits, 2);
     assert.equal((await stat(archive)).mtimeMs, 1000);
-    await writeFile(archive, "broken");
+    await writeFile(archive, Buffer.alloc(original.length));
+    await utimes(archive, 1, 1);
     assert.equal((await rebuild()).cacheHits, 2);
     assert.deepEqual(await readFile(archive), original);
     await rm(archive);

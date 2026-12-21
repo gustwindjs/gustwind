@@ -187,7 +187,9 @@ function createHtmlLoader(cwd: string, load: LoadApi) {
     loadDir: load.dir,
     loadModule: (path) =>
       load.module<GlobalUtilities>({ path, type: "globalUtilities" }),
-    readTextFile: load.textFile,
+    readTextFile: load.indexFile
+      ? (file) => load.indexFile!(file, "htmlisp:source:v1", (source) => source)
+      : load.textFile,
   });
 }
 

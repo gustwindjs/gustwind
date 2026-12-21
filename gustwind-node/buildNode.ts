@@ -33,7 +33,7 @@ import {
 import { isDebugEnabled } from "../utilities/runtime.ts";
 import { runWithTaskLog } from "../utilities/taskLogContext.ts";
 import { withModuleSources } from "../utilities/moduleSource.ts";
-import { runWithConcurrency } from "../utilities/concurrency.ts";
+import { mapWithConcurrency, runWithConcurrency } from "../utilities/concurrency.ts";
 import type {
   BuildDiagnostics,
   MatchRoute,
@@ -613,7 +613,6 @@ async function finishNodeBuild({
         const { releasePluginBundles } = await import("./pluginBundles.ts");
         await releasePluginBundles(config.cwd, buildInputs.indexCache);
       }
-      await timeBuildPhase(benchmark, "saveIndexCache", buildInputs.indexCache.save);
     }
     await timeBuildPhase(
       benchmark,
@@ -627,6 +626,9 @@ async function finishNodeBuild({
           globalFingerprint,
         ),
     );
+    if (buildInputs.indexCache) {
+      await timeBuildPhase(benchmark, "saveIndexCache", buildInputs.indexCache.save);
+    }
   }
 }
 
@@ -796,8 +798,9 @@ async function runBuildTasks({
   const closeArchive = incrementalCache && incrementalCacheSource &&
     prepareIncrementalBuildCacheArchive(incrementalCache, incrementalCacheSource,
       (fn) => timeBuildPhase(benchmark, "restoreCacheArchive", fn));
-  async function run(task: BuildTask) {
-    const result = await processBuildTask(await prepare(task));
+  type Plan = Awaited<ReturnType<typeof prepare>>;
+  async function run(task: BuildTask, prepared?: Plan) {
+    const result = await processBuildTask(prepared ?? await prepare(task));
 
     cacheHits += result.cacheHit ? 1 : 0;
     routesBuilt += result.routeBuilt ? 1 : 0;
@@ -813,14 +816,27 @@ async function runBuildTasks({
   }
   try {
     if (closeArchive) {
+      // Sample only a bounded prefix. Reuse the plans so even stateful
+      // matches run exactly once, including with a single route worker.
+      const sample: (Plan | undefined)[] = [];
+      if (incrementalCacheSource?.kind === "http" && incrementalCache &&
+        Object.keys(incrementalCache.routes).length >= 32) {
+        const plans = await mapWithConcurrency(tasks.slice(0, 8), routeConcurrency, prepare);
+        sample.push(...plans);
+        if (plans.filter((plan) => plan.eligible).length <= 1) {
+          incrementalCacheSource.individualBudget = 4;
+        }
+      }
       // Drain in-flight readers before closing the shared temporary file.
       let failure: { error: unknown } | undefined;
-      await runWithConcurrency(tasks, routeConcurrency, async (task) => {
+      await runWithConcurrency(tasks, routeConcurrency, async (task, i) => {
         if (failure) return;
-        try { await run(task); } catch (error) { failure ??= { error }; }
+        const plan = sample[i];
+        if (plan) sample[i] = undefined;
+        try { await run(task, plan); } catch (error) { failure ??= { error }; }
       });
       if (failure) throw failure.error;
-    } else await runWithConcurrency(tasks, routeConcurrency, run);
+    } else await runWithConcurrency(tasks, routeConcurrency, (task) => run(task));
   } finally {
     await closeArchive?.();
   }

@@ -1,5 +1,6 @@
 import * as path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { mapWithConcurrency } from "./concurrency.ts";
 import { generatedAssets } from "./generatedAssets.ts";
 import {
   copyFile,
@@ -65,26 +66,48 @@ async function readPersistentAssetText(
   );
 }
 
+type Integrity = Record<string, { stamp: string; digest: string }>;
+
+async function fileStamp(file: string) {
+  const info = await stat(file, { bigint: true });
+  return `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
+}
+
+function digest(data: Uint8Array) {
+  return createHash("sha256").update(data).digest("hex");
+}
+
+// Verify the manifest before using any of its paths. Older caches without
+// integrity records are rebuilt once. Publish the record last.
+async function readAssetManifest(cwd: string, namespace: string, key: string, name: string) {
+  const root = getPersistentAssetRoot(cwd, namespace, key);
+  const integrity: Integrity = JSON.parse(await readFile(path.join(root, "integrity.json"), "utf8"));
+  const bytes = await readFile(path.join(root, name));
+  if (digest(bytes) !== integrity[name]?.digest) return;
+  return { text: bytes.toString("utf8"), integrity };
+}
+
 async function restorePersistentAssets(
   cwd: string,
   namespace: string,
   key: string,
   outputDirectory: string,
   relativePaths: string[],
+  integrity: Integrity,
 ) {
   const normalizedPaths = normalizeRelativePaths(relativePaths);
-
-  if (
-    !(
-      await Promise.all(
-        normalizedPaths.map((relativePath) =>
-          persistentAssetExists(cwd, namespace, key, relativePath),
-        ),
-      )
-    ).every(Boolean)
-  ) {
-    return false;
-  }
+  const valid = await mapWithConcurrency(normalizedPaths, 8, async (name) => {
+    if (!Object.hasOwn(integrity, name)) return false;
+    const source = getPersistentAssetPath(cwd, namespace, key, name);
+    const expected = integrity[name];
+    try {
+      return await fileStamp(source) === expected.stamp ||
+        digest(await readFile(source)) === expected.digest;
+    } catch {
+      return false;
+    }
+  });
+  if (!valid.every(Boolean)) return false;
 
   for (const relativePath of normalizedPaths) {
     const sourcePath = getPersistentAssetPath(
@@ -125,6 +148,7 @@ async function writePersistentAssets(
 ) {
   const normalizedPaths = normalizeRelativePaths(relativePaths);
   const cacheRoot = getPersistentAssetRoot(cwd, namespace, key);
+  const integrity: Integrity = Object.create(null);
 
   await rm(cacheRoot, { recursive: true, force: true });
 
@@ -138,9 +162,12 @@ async function writePersistentAssets(
     );
 
     await mkdir(path.dirname(targetPath), { recursive: true });
-    await copyFile(sourcePath, targetPath);
+    const bytes = await readFile(sourcePath);
+    await writeFile(targetPath, bytes);
+    integrity[relativePath] = { stamp: await fileStamp(targetPath), digest: digest(bytes) };
     await generatedAssets()?.clientAsset(targetPath, sourcePath, true);
   }
+  await writeFile(path.join(cacheRoot, "integrity.json"), JSON.stringify(integrity));
 }
 
 function getPersistentAssetPath(
@@ -163,6 +190,7 @@ function normalizeRelativePaths(relativePaths: string[]) {
 export {
   cachedBinaryAsset,
   persistentAssetExists,
+  readAssetManifest,
   readPersistentAssetText,
   restorePersistentAssets,
   writePersistentAssets,

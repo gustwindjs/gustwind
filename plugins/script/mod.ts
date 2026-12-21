@@ -4,7 +4,6 @@ import { runWithTaskLog } from "../../utilities/taskLogContext.ts";
 import { stopEsbuild } from "../../utilities/compileTypeScript.ts";
 import type { Plugin, Scripts } from "../../types.ts";
 import { normalizeScriptName, prepareScriptBuild } from "./build.ts";
-import { prepareScriptContext } from "./context.ts";
 import { handleScriptMessage } from "./messages.ts";
 import {
   SCRIPT_ASSETS_MANIFEST_PATH,
@@ -49,6 +48,7 @@ const plugin: Plugin<
     outputDirectory,
   }) {
     let builtEntryAssets: ScriptEntryAssets = {};
+    let contextModule: Promise<typeof import("./context.ts")> | undefined;
     const loadScripts = () =>
       loadConfiguredScripts({ cwd, load, scriptAssets, scriptsPath });
 
@@ -74,7 +74,8 @@ const plugin: Plugin<
         // The generated manifest fingerprints the scripts consumed by pages.
         return (await runWithTaskLog(() => withModuleSources(build, load.indexFile))).result;
       },
-      prepareContext({ route, pluginContext, send }) {
+      async prepareContext({ route, pluginContext, send }) {
+        const { prepareScriptContext } = await (contextModule ??= import("./context.ts"));
         return prepareScriptContext({
           builtEntryAssets,
           cwd,
