@@ -10,7 +10,7 @@ function init({ load, render, renderRaw, renderSync }: DataSourcesApi) {
         create({ load, render, renderRaw, renderSync })
       );
       const transform = await markdown;
-      return (await transform(input)).content;
+      return renderRaw((await transform(input)).content);
     },
   };
 }

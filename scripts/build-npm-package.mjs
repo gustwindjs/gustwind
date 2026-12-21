@@ -346,7 +346,7 @@ function createPluginDeclaration(out) {
     "plugins/htmlisp-edge-renderer/mod": "{ components: Components; componentUtilities: Record<string, GlobalUtilities | undefined>; globalUtilities: GlobalUtilities }",
     "routers/config-router/mod": '{ dataSourcesPath: string; routesPath: string; emitAllRoutes: boolean | "compact"; memoizeDataSources?: boolean; reuseBeforeMatch?: boolean }',
     "routers/edge-router/mod": "{ routes: Routes }",
-    "plugins/copy/mod": "{ inputPath: string; outputPath: string }",
+    "plugins/copy/mod": "{ inputPath: string; outputPath: string } | { targets: { inputPath: string; outputPath: string }[] }",
     "plugins/meta/mod": "{ inputPath?: string; meta?: Record<string, unknown> }",
     "plugins/og/mod": "{ layout: string; output?: string; skipExtensions?: string[] }",
     "plugins/pagefind/mod": "{ indexInDev: boolean; writeUiAssets?: boolean }",

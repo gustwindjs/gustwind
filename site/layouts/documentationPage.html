@@ -5,7 +5,7 @@
         level="1"
         &children="(get context document.data.title)"
       ></Heading>
-      <div &children="(get context document.content)"></div>
+      <div &children="(raw (get context document.content))"></div>
     </div>
   </slot>
   <slot name="aside">

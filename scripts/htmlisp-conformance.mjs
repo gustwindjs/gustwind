@@ -17,6 +17,10 @@ for (const [api, version] of [[standalone, htmlispVersion], [bundled, gustwindVe
   const safe = "&lt;i&gt;&quot;A&amp;B&quot;&lt;/i&gt;";
   const htmlInput = '<p &title="message" &children="message"></p>';
   for (const renderer of [render, sync]) {
+    const literal = `<script>const f = () => "a" && "b";</script><style>a > b { content: "&"; }</style>`;
+    assert.equal(await renderer({ htmlInput: literal, renderOptions: { escapeByDefault: true } }), literal);
+    assert.equal(await renderer({ htmlInput: '<script &children="message"></script>',
+      context: { message }, renderOptions: { escapeByDefault: true } }), `<script>${safe}</script>`);
     for (const escapeByDefault of [undefined, true, false]) {
       const text = (escapeByDefault ?? escaped) ? safe : message;
       assert.equal(await renderer({ htmlInput, context: { message }, renderOptions: { escapeByDefault } }),

@@ -122,7 +122,8 @@ only trusted markup with `raw` after sanitizing any untrusted content. In 1.0
 JSON data cannot stand in for a trusted wrapper: recheck the string and call
 `raw` after deserialization. For a temporary compatibility override, pass
 `renderOptions: { escapeByDefault: false }` to either rendering function.
-Escaping does not validate URL schemes or make arbitrary templates, script
+Literal `script` and `style` source is preserved. Bound values still follow
+the escaping option. Escaping does not validate URL schemes or make arbitrary templates, script
 contents or function component code safe. Only use trusted templates.
 
 ## Iteration

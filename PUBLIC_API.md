@@ -136,7 +136,7 @@ applies to the import and listed options unless a narrower exception follows.
 | `routers/config-router` | Stable | `dataSourcesPath`, `routesPath`, `emitAllRoutes` (boolean or `"compact"`); experimental `memoizeDataSources`, `reuseBeforeMatch` |
 | `plugins/htmlisp-renderer` | Stable | `components` entries with `path` and optional `selection`, `globalUtilitiesPath` |
 | `plugins/meta` | Stable | `inputPath`, `meta` |
-| `plugins/copy` | Stable | `inputPath`, `outputPath` |
+| `plugins/copy` | Stable | `inputPath`, `outputPath` or `targets` containing an ordered array of these pairs |
 | `plugins/script` | Stable | `scripts`, `scriptsPath`, `scriptAssets`; experimental `cacheModules` |
 | `plugins/tailwind` | Stable | `cssPath`, `setupPath`, `stableCssPath`; experimental `cacheContent` |
 | `plugins/sitemap` | Stable | `routesOnly`, `exclude`, `excludeNoindex` |

@@ -107,6 +107,8 @@ or link to it. Product decisions below are proposals until agreed.
   SurviveJS, Sidewind and Future Frontend. Record the revisions, package
   versions, preview and production results, output differences and migration
   steps. Obtain maintainer feedback before claiming adoption.
+  [Local trials](MIGRATIONS.md) cover Gustwind, Jster and SurviveJS. A third
+  external build, metadata review and maintainer feedback remain outstanding.
 - [ ] **S14 — Run the release candidate.** Freeze the stable surface, publish
   migration notes and a candidate, and track at least four weeks of real use.
   Restart the compatibility window if the stable API changes. Require green

@@ -193,6 +193,25 @@ test("generated tasks skip unchanged writes, repair damage and release only inta
   assert.equal(await read("dist/c"), "user edit");
 });
 
+test("one copy plugin can publish multiple targets and retire just one", async (t) => {
+  const { file, put, read, run, configure } = await fixture(t);
+  await configure("", true);
+  await mkdir(file("assets"));
+  await put("assets/example", "shared");
+  const config = JSON.parse(await read("plugins.json"));
+  config.plugins[1].options = { targets: [
+    config.plugins[1].options, { inputPath: "assets", outputPath: "second" },
+  ] };
+  await put("plugins.json", JSON.stringify(config));
+  await run(0);
+  await run(1);
+  assert.equal(await read("dist/second/example"), "shared");
+  await configure("", true);
+  await run(0);
+  assert.equal(await read("dist/static/example"), "shared");
+  await assert.rejects(stat(file("dist/second/example")), { code: "ENOENT" });
+});
+
 test("copy tasks repair changed files and remove only owned outputs", async (t) => {
   const { file, put, read, run, configure } = await fixture(t);
   await configure("", true);

@@ -7,6 +7,15 @@ import type {
 } from "../types.ts";
 import type { Utilities } from "../../types.ts";
 import { raw } from "./rawHtml.ts";
+
+// HTML raw-text elements do not decode character references. Preserve only
+// literal template source; &children bindings still use renderTextValue.
+export function literalRawText(tag: Element) {
+  if ((tag.type === "script" || tag.type === "style") &&
+    tag.children.every((child) => typeof child === "string")) {
+    return tag.children.join("");
+  }
+}
 import { isForeachBinding } from "./parseForeachExpression.ts";
 
 type RenderContextBase = {

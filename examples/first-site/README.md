@@ -19,9 +19,9 @@ maps `/` to `components/Page.html`. Edit the greeting and rebuild.
 
 Run `npm run markdown`. Edit `article.md` and rerun the command. `routes.json`
 binds `body` to the `article` operation in `sources.mjs`. It reads the file
-through Gustwind so edits invalidate the page. The template uses `raw` for
+through Gustwind so edits invalidate the page. The data source uses `raw` for
 the author's HTML. Marked does not sanitize HTML. Sanitize untrusted Markdown
-output before passing it to this template.
+output before calling `raw`.
 
 ## Preview and deploy
 

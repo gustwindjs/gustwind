@@ -13,7 +13,7 @@ function isUtilityCall(value: unknown): value is Utility {
 }
 
 function shouldResolveObject(value: unknown) {
-  return isObject(value) && !(value instanceof Date);
+  return isObject(value) && !(value instanceof Date) && !isRawHtml(value);
 }
 
 function getUtility(utilities: Utilities, value: Utility) {

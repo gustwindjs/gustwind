@@ -21,6 +21,7 @@ import {
   getSlotElements,
   isComponentTag,
   isHidden,
+  literalRawText,
   type RenderContext,
   slotsToObject,
 } from "./astToHTMLShared.ts";
@@ -164,6 +165,8 @@ async function renderForeachChildren(
   renderContext: RenderContext,
 ) {
   const { items, alias } = getForeachItems(parsedAttributes);
+  const literal = literalRawText(tag);
+  if (literal !== undefined) return literal.repeat(items.length);
 
   return (await Promise.all(
     items.map((p) =>
@@ -188,7 +191,7 @@ function renderChildren(
   local: Context | undefined,
   renderContext: RenderContext,
 ) {
-  return astToHTML(
+  return literalRawText(tag) ?? astToHTML(
     tag.children,
     renderContext.htmlispToHTML,
     renderContext.context,
