@@ -135,6 +135,27 @@ async function remoteRestore(archive: Buffer) {
         peakRssMB: Math.round(report.peakMemoryRssBytes / 1e6),
       });
     }
+    // A regularly spaced set of stale routes used to account for every
+    // sample, making an almost entirely reusable site look like a miss.
+    const periodic = JSON.parse(manifest.toString());
+    for (let i = 0; i < 8; i++) {
+      periodic.routes[`/page-${Math.floor(i * 999 / 7)}/`].fingerprint = "stale";
+    }
+    published = Buffer.from(JSON.stringify(periodic));
+    requests.length = 0;
+    const periodicStart = performance.now();
+    await promisify(execFile)(process.execPath, [
+      path.join(root, "gustwind-node/cli.ts"), "--benchmark", "--output", "./periodic",
+      "--incremental", "--cache-from", `http://127.0.0.1:${address.port}`,
+    ], { cwd });
+    const dense = JSON.parse(await readFile(path.join(cwd, "benchmark-results.json"), "utf8"));
+    assert.equal(dense.cacheHits, 992);
+    assert.deepEqual(requests, ["/.gustwind/build-cache.json", "/.gustwind/build-cache.tar.br"]);
+    results.push({
+      name: "Periodic HTTP misses", wallMs: Math.round(performance.now() - periodicStart),
+      buildMs: dense.totalDurationMs, rebuilt: dense.routesBuilt, reused: dense.cacheHits,
+      peakRssMB: Math.round(dense.peakMemoryRssBytes / 1e6),
+    });
     published = manifest;
     requests.length = 0;
     const shared = path.join(cwd, "components/Shared.html");

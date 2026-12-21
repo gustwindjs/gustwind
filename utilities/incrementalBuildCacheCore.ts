@@ -73,7 +73,11 @@ type IncrementalBuildCacheArchive = {
 };
 
 type TransferEstimate = {
-  estimated: number;
+  sampled: number;
+  total: number;
+  observed: number;
+  outputs: number;
+  remaining: number;
   archiveBytes: number;
   concurrency: number;
   requested: number;
@@ -478,9 +482,13 @@ function preferIndividual(plan: TransferEstimate, size: number) {
   if (size >= plan.archiveBytes) return false;
   // Compare future costs only: bytes already received cannot be recovered.
   // A sparse sample is an estimate, never a hard request cutoff.
-  // One sampled hit could be the only reusable page. Expand the forecast
-  // as actual hits arrive instead of pricing the entire site immediately.
-  const remaining = Math.max(1, Math.min(plan.requested + 1, plan.estimated - plan.requested));
+  // Adjacent hits within a single stratum can all belong to one layout.
+  // Expand the forecast only as workers cover more of the site.
+  const coverage = plan.observed * plan.sampled / plan.total;
+  const density = plan.outputs / (plan.sampled + plan.observed);
+  const predicted = plan.outputs - plan.requested + Math.ceil(plan.remaining * density);
+  const horizon = 1 + Math.ceil(plan.requested * coverage);
+  const remaining = Math.max(1, Math.min(horizon, predicted));
   const meanSize = plan.requested ? plan.bytes / plan.requested : size;
   const latency = plan.completed ? plan.latency / plan.completed : 0;
   const waves = Math.ceil(remaining / Math.max(1, plan.concurrency));

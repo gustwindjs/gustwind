@@ -843,8 +843,10 @@ async function runBuildTasks({
       if (incrementalCacheSource?.kind === "http" && incrementalCache &&
         Object.keys(incrementalCache.routes).length >= 32) {
         const count = Math.min(tasks.length, 8);
+        // Vary the offset in each stratum. A fixed stride can select just
+        // one layout when the same group of pages repeats across the site.
         const indices = Array.from({ length: count }, (_, i) =>
-          Math.floor(i * (tasks.length - 1) / Math.max(1, count - 1))
+          Math.floor((i + ((i * 5 + 3) % 8 + 0.5) / 8) * tasks.length / count)
         );
         await runWithConcurrency(indices, routeConcurrency, async (i) => {
           sample.set(i, await prepare(tasks[i]));
@@ -855,7 +857,8 @@ async function runBuildTasks({
           const outputs = hits.reduce((sum, { options }) =>
             sum + routes[options.task.payload.url].outputPaths.length, 0);
           incrementalCacheSource.transfer = {
-            estimated: Math.ceil(Math.max(1, outputs) * tasks.length / count),
+            sampled: count, outputs, remaining: tasks.length - count, observed: 0,
+            total: tasks.length,
             archiveBytes: incrementalCache.archive?.size ?? Infinity,
             concurrency: routeConcurrency, requested: 0, bytes: 0, latency: 0, completed: 0,
           };
@@ -867,7 +870,18 @@ async function runBuildTasks({
         if (failure) return;
         const plan = sample.get(i);
         sample.delete(i);
-        try { await run(task, plan); } catch (error) { failure ??= { error }; }
+        try {
+          const prepared = plan ?? await prepare(task);
+          const transfer = incrementalCacheSource?.kind === "http" && incrementalCacheSource.transfer;
+          if (!plan && transfer) {
+            transfer.remaining--;
+            transfer.observed++;
+            if (prepared.eligible) {
+              transfer.outputs += incrementalCache!.routes[task.payload.url].outputPaths.length;
+            }
+          }
+          await run(task, prepared);
+        } catch (error) { failure ??= { error }; }
       });
       if (failure) throw failure.error;
     } else await runWithConcurrency(tasks, routeConcurrency, (task) => run(task));
