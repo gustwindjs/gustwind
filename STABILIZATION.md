@@ -24,8 +24,8 @@ or link to it. Product decisions below are proposals until agreed.
   [Gustwind 0.182.0](https://github.com/gustwindjs/gustwind/actions/runs/50838220028)
   and [HTMLisp 0.100.0](https://github.com/gustwindjs/gustwind/actions/runs/50838220159).
   Both builds differed from the existing npm tarballs. Neither was published.
-  Remaining: check provenance, integrity and release notes on the next
-  authorized publication of each package using a new version.
+  Gustwind release evidence is in the candidate record below. Check provenance,
+  integrity and release notes on the next authorized HTMLisp publication.
 - [x] **S03 — Resolve version and tag history.** Preserved `v1.0.0` at
   `f58d5c0e` (2026-06-03). On 2026-12-21 neither npm package listed `1.0.0`
   or a 1.0.0 candidate. Recheck at release time. [Tag policy](DEV.md#tags-and-release-notes):
@@ -114,15 +114,24 @@ or link to it. Product decisions below are proposals until agreed.
   Restart the compatibility window if the stable API changes. Require green
   release checks and no unresolved critical correctness or data-loss issues.
   Record the final go/no-go decision and maintenance commitments.
-  `gustwind@1.0.0-rc.1` is prepared for dry runs. The [frozen API](PUBLIC_API.md)
+  `gustwind@1.0.0-rc.1` has a [GitHub prerelease](https://github.com/gustwindjs/gustwind/releases/tag/gustwind-v1.0.0-rc.1). The [frozen API](PUBLIC_API.md)
   and [migration guide](MIGRATIONS.md) cover the public task types and removed
   internal exports. Standalone HTMLisp remains independent. The four-week
   observation window starts with real candidate use after publication.
 
 ### Candidate record
 
-- Publication: pending explicit authorization. Record the npm integrity and
-  provenance, `next` tag, release commit and GitHub release URL here.
+- 2026-12-21: after configuring npm trusted publishing, the authorized
+  [release retry](https://github.com/gustwindjs/gustwind/actions/runs/50864061436/attempts/2)
+  reported success for `gustwind@1.0.0-rc.1` on `next` and recorded
+  [signed provenance](https://search.sigstore.dev/?logIndex=4529689028).
+  `gustwind-v1.0.0-rc.1` points to `e3afb5d5675e293436b2f1c17e64b76e8355f27e`.
+  The generated notes link to the comparison from `v0.182.0`. The attached
+  tarball matches the [hosted dry run](https://github.com/gustwindjs/gustwind/actions/runs/50858383146):
+  `sha512-PZh9hZCnSS6JXkhcbjlI0F5hqctHo5gRynSFsRYOry/tDE5egY2GGLNFCQgoPp13z21LHw6zOlrX8dYT1BP8ow==`.
+  The downloaded npm tarball has the same SHA-512. npm resolves `next` to
+  `1.0.0-rc.1` and `latest` to `0.182.0`. The Sigstore certificate identifies
+  `release.yml` on `main` and contains the release commit.
 - Real use: record the first date, sites, installed versions, runtime versions,
   regressions and fixes. Start a new window for any stable contract change.
 - Stable release: pending four weeks of real use, passing CI and site checks,
