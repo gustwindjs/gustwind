@@ -164,6 +164,9 @@ async function createDevViteServer(
     ],
     server: {
       host,
+      // Coalesce bursts until the last write instead of dropping a quick
+      // correction during the watcher's change-event throttle window.
+      watch: { awaitWriteFinish: { stabilityThreshold: 50, pollInterval: 15 } },
       hmr: {
         host,
         server: httpServer,
