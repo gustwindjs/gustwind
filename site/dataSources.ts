@@ -1,5 +1,5 @@
 import matter from "gray-matter";
-import getMarkdown from "./transforms/markdownSatteri.ts";
+import type getMarkdown from "./transforms/markdownSatteri.ts";
 import { getMemo } from "../utilities/getMemo.ts";
 import type { DataSourcesApi } from "../types.ts";
 
@@ -13,37 +13,23 @@ type MarkdownWithFrontmatter = {
   content: string;
 };
 
-function getAsyncMemo<I, R>(
-  cache: {
-    get: (key: I) => R;
-    set: (key: I, value: R) => void;
-  },
-) {
-  // This supports only a single argument for now
-  return async function run(fn: (input: I) => R, input: I) {
-    const cachedValue = await cache.get(input);
-
-    if (cachedValue) {
-      return cachedValue;
-    }
-
-    const result = await fn(input);
-
-    cache.set(input, result);
-
-    return result;
-  };
+function memoize<T>(fn: (key: string) => Promise<T>) {
+  const memo = getMemo(new Map<string, Promise<T>>());
+  return (key: string) => memo(fn, key);
 }
 
 function init({ load, render, renderRaw, renderSync }: DataSourcesApi) {
-  const markdown = getMarkdown({ load, render, renderRaw, renderSync });
-  const memoFile = getAsyncMemo(new Map());
-  const memoHeadmatter = getAsyncMemo(new Map());
-  const memo = getMemo(new Map());
-
-  function readMarkdownFile(path: string) {
-    return memoFile((targetPath) => load.textFile(targetPath), path);
+  let transform: Promise<ReturnType<typeof getMarkdown>> | undefined;
+  async function markdown(input: string) {
+    transform ??= import("./transforms/markdownSatteri.ts").then(({ default: create }) =>
+      create({ load, render, renderRaw, renderSync })
+    );
+    return (await transform)(input);
   }
+  const cache = load.memoize ?? memoize;
+  const readMarkdownFile = cache((path) => load.textFile(path));
+  const parseHeadmatter = cache(readHeadmatter);
+  const renderMarkdown = cache(markdown);
 
   async function indexMarkdown(
     directory: string,
@@ -73,23 +59,17 @@ function init({ load, render, renderRaw, renderSync }: DataSourcesApi) {
     return parseMarkdown(await readMarkdownFile(path), o);
   }
 
-  async function parseHeadmatter(
+  async function readHeadmatter(
     path: string,
   ): Promise<MarkdownWithFrontmatter> {
-    return await memoHeadmatter(async (targetPath) => {
-      const file = await readMarkdownFile(targetPath);
-      const parsedFile = matter(file);
-
-      if (Object.keys(parsedFile.data).length) {
-        return {
-          // TODO: It would be better to handle this with Zod or some other runtime checker
-          data: parsedFile.data as MarkdownWithFrontmatter["data"],
-          content: parsedFile.content,
-        };
-      }
-
-      throw new Error(`path ${targetPath} did not contain a headmatter`);
-    }, path);
+    const parsedFile = matter(await readMarkdownFile(path));
+    if (!Object.keys(parsedFile.data).length) {
+      throw new Error(`path ${path} did not contain a headmatter`);
+    }
+    return {
+      data: parsedFile.data as MarkdownWithFrontmatter["data"],
+      content: parsedFile.content,
+    };
   }
 
   function parseMarkdown(lines: string, o?: { skipFirstLine: boolean }) {
@@ -97,7 +77,7 @@ function init({ load, render, renderRaw, renderSync }: DataSourcesApi) {
       ? lines.split("\n").slice(1).join("\n")
       : lines;
 
-    return memo(markdown, input);
+    return renderMarkdown(input);
   }
 
   return { indexMarkdown, processMarkdown };

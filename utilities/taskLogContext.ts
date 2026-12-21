@@ -21,4 +21,21 @@ function recordTask(globalTasks: Tasks, task: BuildWorkerEvent) {
   globalTasks.push(task);
 }
 
-export { recordTask, runWithTaskLog };
+function memoizeWithTaskLog<T>(globalTasks: Tasks, fn: (key: string) => Promise<T>) {
+  const cache = new Map<string, Promise<{ result: T; tasks: Tasks }>>();
+  return async (key: string) => {
+    let pending = cache.get(key);
+    if (!pending) {
+      pending = runWithTaskLog(() => fn(key)).catch((error) => {
+        cache.delete(key);
+        throw error;
+      });
+      cache.set(key, pending);
+    }
+    const { result, tasks } = await pending;
+    for (const task of tasks) recordTask(globalTasks, task);
+    return result;
+  };
+}
+
+export { memoizeWithTaskLog, recordTask, runWithTaskLog };

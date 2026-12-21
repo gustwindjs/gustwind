@@ -15,7 +15,7 @@ import {
   stopModuleBundler,
 } from "../load-adapters/node.ts";
 import { createBuildBenchmark } from "../utilities/buildBenchmark.ts";
-import { validateHtmlDirectory } from "../utilities/htmlValidation.ts";
+import type { validateHtmlDirectory } from "../utilities/htmlValidation.ts";
 import {
   CACHE_MANIFEST_PATH,
   hashDependencyTasks,
@@ -28,6 +28,7 @@ import {
 } from "../utilities/incrementalBuildCache.ts";
 import { isDebugEnabled } from "../utilities/runtime.ts";
 import { runWithTaskLog } from "../utilities/taskLogContext.ts";
+import { withModuleSources } from "../utilities/moduleSource.ts";
 import { runWithConcurrency } from "../utilities/concurrency.ts";
 import type {
   BuildDiagnostics,
@@ -134,6 +135,7 @@ type ProcessBuildTaskOptions = Omit<
   RunBuildTasksOptions,
   "globalDependencyTasks" | "routeConcurrency" | "tasks"
 > & {
+  reuseBeforeMatch: boolean;
   globalFingerprint: string | null;
   task: BuildTask;
 };
@@ -142,6 +144,7 @@ type ProcessBuildTaskResult = {
   routeBuilt: boolean;
 };
 type BuildRouteOutputOptions = {
+  cacheRoute: Route;
   benchmark?: ReturnType<typeof createBuildBenchmark>;
   buildDiagnostics?: BuildDiagnostics;
   cwd: string;
@@ -164,7 +167,7 @@ async function buildNode(options: BuildNodeOptions): Promise<BuildNodeResult> {
   try {
     return config.incremental
       ? await withDependencyCache(() => runNodeBuild(config))
-      : await runNodeBuild(config);
+      : await withModuleSources(() => runNodeBuild(config));
   } finally {
     await releaseBuildLock();
     await stopModuleBundler();
@@ -264,9 +267,10 @@ async function runNodeBuild(
     cacheHits: routeBuildResult.cacheHits,
     routesBuilt: routeBuildResult.routesBuilt,
     validation: config.validateOutput
-      ? await timeBuildPhase(benchmark, "validation", () =>
-        validateHtmlDirectory(config.outputDirectory)
-      )
+      ? await timeBuildPhase(benchmark, "validation", async () => {
+        const { validateHtmlDirectory } = await import("../utilities/htmlValidation.ts");
+        return validateHtmlDirectory(config.outputDirectory);
+      })
       : undefined,
   };
 }
@@ -644,13 +648,22 @@ async function runBuildTasks({
     : null;
   let cacheHits = 0;
   let routesBuilt = 0;
+  // Multiple routers can disagree about expansion and first-match precedence.
+  const routers = plugins.filter(({ api }) => api.getAllRoutes || api.matchRoute);
+  const owner = routers.length === 1 ? routers[0] : undefined;
 
   await runWithConcurrency(tasks, routeConcurrency, async (task) => {
+    // Shared data-source promises may log reads on a different route.
+    const reuseBeforeMatch = Boolean(
+      globalFingerprint && !buildDiagnostics?.dataSourceCache &&
+      owner?.api.canReuseBeforeMatch?.(task.payload.url, owner.context),
+    );
     const result = await processBuildTask({
       benchmark,
       buildDiagnostics,
       cwd,
-      globalFingerprint,
+      globalFingerprint: reuseBeforeMatch ? `expanded:${globalFingerprint}` : globalFingerprint,
+      reuseBeforeMatch,
       incrementalCache,
       incrementalCacheEnabled,
       incrementalCacheSource,
@@ -690,6 +703,7 @@ async function processBuildTask({
   outputDirectory,
   plugins,
   rendererDependencyInfo,
+  reuseBeforeMatch,
   router,
   task,
 }: ProcessBuildTaskOptions): Promise<ProcessBuildTaskResult> {
@@ -697,12 +711,9 @@ async function processBuildTask({
     console.log("node build - running task", task.type, task.payload.url);
   benchmark?.markTaskProcessed();
 
-  const routeBuildInput = await prepareRouteBuildInput(
-    router,
-    task,
-    benchmark,
-    buildDiagnostics,
-  );
+  const match = () => prepareRouteBuildInput(router, task, benchmark, buildDiagnostics);
+  const resolved = reuseBeforeMatch ? undefined : await match();
+  const cacheRoute = resolved?.matchedRoute ?? task.payload.route;
   const cacheRestore = incrementalCache && await timeBuildPhase(benchmark, "cacheRestore", () =>
     restoreRouteBuildFromCache({
       cwd,
@@ -710,7 +721,7 @@ async function processBuildTask({
       incrementalCache,
       incrementalCacheEnabled,
       incrementalCacheSource,
-      matchedRoute: routeBuildInput.matchedRoute,
+      matchedRoute: cacheRoute,
       nextIncrementalCacheRoutes,
       outputDirectory,
       url: task.payload.url,
@@ -721,9 +732,11 @@ async function processBuildTask({
     return { cacheHit: true, routeBuilt: false };
   }
 
+  const routeBuildInput = resolved ?? await match();
   await buildRouteOutput({
     benchmark,
     buildDiagnostics,
+    cacheRoute,
     cwd,
     dir: task.payload.dir,
     globalFingerprint,
@@ -763,6 +776,7 @@ async function prepareRouteBuildInput(
 async function buildRouteOutput({
   benchmark,
   buildDiagnostics,
+  cacheRoute,
   cwd,
   dir,
   globalFingerprint,
@@ -831,7 +845,7 @@ async function buildRouteOutput({
       dependencyTasks,
       globalFingerprint,
       incrementalCacheEnabled,
-      matchedRoute,
+      matchedRoute: cacheRoute,
       nextIncrementalCacheRoutes,
       outputPaths,
       url,

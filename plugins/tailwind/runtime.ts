@@ -1,6 +1,4 @@
 import { createHash } from "node:crypto";
-import autoprefixer from "autoprefixer";
-import postcss from "postcss";
 import type tailwindCssPlugin from "@tailwindcss/postcss";
 import type { LoadApi, Mode } from "../../types.ts";
 import {
@@ -9,7 +7,6 @@ import {
   writePersistentAssetText,
 } from "../../utilities/persistentAssetCache.ts";
 import { createTailwindCacheKey } from "./content.ts";
-import { normalizeTailwindSource } from "./source.ts";
 
 type TailwindRuntimeOptions = {
   cssPath: string;
@@ -105,8 +102,19 @@ async function compileTailwindCss({
   mode,
   setupPath,
 }: TailwindRuntimeOptions) {
-  const tailwindSource = await load.textFile(cssPath);
-  const tailwindCss = await getTailwindCss();
+  const [
+    tailwindSource,
+    tailwindCss,
+    { default: autoprefixer },
+    { default: postcss },
+    { normalizeTailwindSource },
+  ] = await Promise.all([
+    load.textFile(cssPath),
+    getTailwindCss(),
+    import("autoprefixer"),
+    import("postcss"),
+    import("./source.ts"),
+  ]);
   const plugins = [tailwindCss({ base: cwd }), autoprefixer({})];
 
   if (mode === "production") {

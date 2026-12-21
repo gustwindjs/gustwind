@@ -8,6 +8,7 @@
       "path": "./routers/config-router/mod.ts",
       "options": {
         "dataSourcesPath": "./site/dataSources.ts",
+        "reuseBeforeMatch": true,
         "routesPath": "./site/routes.json",
         "emitAllRoutes": true
       }

@@ -177,7 +177,7 @@ async function expandRouteByIndex({
     throw new Error("Data source results are not an array");
   }
 
-  const inheritedParentDataSources = {
+  const inheritedParentDataSources = expansion.inheritDataSources === false ? {} : {
     ...route.parentDataSources,
     ...(await getDataSourceContext(
       route.parentDataSources,

@@ -7,6 +7,28 @@ test("converts empty data source ids to a context", async () => {
   assert.deepEqual(await expandRoutes({ routes: {}, dataSources: {} }), {});
 });
 
+test("expansion can skip unused parent data sources and retain its index", async () => {
+  const index = [{ slug: "hello" }];
+  const routes = await expandRoutes({
+    routes: {
+      "/": {
+        layout: "Home",
+        dataSources: { article: { operation: "article" } },
+        expand: {
+          layout: "Page",
+          inheritDataSources: false,
+          matchBy: { indexer: { operation: "list" }, slug: "slug" },
+        },
+      },
+    },
+    dataSources: {
+      list: () => index,
+      article: () => assert.fail("unexpected parent lookup"),
+    },
+  });
+  assert.deepEqual(routes.hello.parentDataSources, { list: index });
+});
+
 test("does not expand a simple root route", async () => {
   const routes = { "/": { layout: "siteIndex" } };
 

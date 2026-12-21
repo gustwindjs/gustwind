@@ -2,13 +2,9 @@ import * as path from "node:path";
 import process from "node:process";
 import { readFile, writeFile } from "node:fs/promises";
 import { VERSION } from "../version.ts";
-import { buildNode } from "./build.ts";
-import type { BuildProgressEvent } from "./build.ts";
-import { startDevServer } from "./dev.ts";
-import { startStaticServer } from "./serve.ts";
+import type { BuildNodeResult as BuildResult, BuildProgressEvent } from "./build.ts";
 import { evaluatePluginsDefinition } from "../utilities/evaluatePluginsDefinition.ts";
 import { formatRouteDiagnostics } from "../utilities/buildBenchmark.ts";
-import { validateHtmlDirectory } from "../utilities/htmlValidation.ts";
 
 type CliArgs = {
   benchmark: boolean;
@@ -65,7 +61,6 @@ type CloseableServer = {
   close(): Promise<void> | void;
   url: string;
 };
-type BuildResult = Awaited<ReturnType<typeof buildNode>>;
 type CliExecutionContext = {
   args: CliArgs;
   cwd: string;
@@ -177,6 +172,7 @@ function createCliExecutionContext(args: CliArgs): CliExecutionContext {
 async function runDevelop(
   { args, cwd, pluginsPath, readPluginDefinitions }: CliExecutionContext,
 ) {
+  const { startDevServer } = await import("./dev.ts");
   const server = await startDevServer({
     cwd,
     pluginDefinitions: readPluginDefinitions,
@@ -188,6 +184,7 @@ async function runDevelop(
 }
 
 async function runServe({ args, cwd }: CliExecutionContext) {
+  const { startStaticServer } = await import("./serve.ts");
   const server = await startStaticServer({
     cwd,
     input: args.input,
@@ -213,6 +210,7 @@ function getCliCommand(args: CliArgs) {
 
 async function runValidateOnly({ args, cwd }: CliExecutionContext) {
   const inputPath = path.resolve(cwd, args.input);
+  const { validateHtmlDirectory } = await import("../utilities/htmlValidation.ts");
   const { filesValidated } = await validateHtmlDirectory(inputPath);
 
   console.log(`Validated ${filesValidated} HTML files in ${inputPath}.`);
@@ -223,7 +221,10 @@ async function runValidateOnly({ args, cwd }: CliExecutionContext) {
 async function runBuild(
   { args, cwd, readPluginDefinitions }: CliExecutionContext,
 ) {
-  const evaluatedPluginsDefinition = await readPluginDefinitions();
+  const [{ buildNode }, evaluatedPluginsDefinition] = await Promise.all([
+    import("./build.ts"),
+    readPluginDefinitions(),
+  ]);
   const collectBenchmark = args.benchmark || args.diagnoseRoutes;
 
   return buildNode({

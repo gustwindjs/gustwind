@@ -5,7 +5,8 @@ import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { LoadApi, PluginParameters, Tasks } from "../types.ts";
 import { getEsbuild, stopEsbuild } from "../utilities/esbuild.ts";
-import { recordTask } from "../utilities/taskLogContext.ts";
+import { readModuleSource } from "../utilities/moduleSource.ts";
+import { memoizeWithTaskLog, recordTask } from "../utilities/taskLogContext.ts";
 
 function initLoadApi(tasks: Tasks): LoadApi {
   return initLoadApiWithOptions(tasks, { bundleMode: "auto" });
@@ -20,6 +21,7 @@ function initLoadApiWithOptions(
   options: { bundleMode: "auto" | "always" },
 ): LoadApi {
   return {
+    memoize: (fn) => memoizeWithTaskLog(tasks, fn),
     async dir({ path: directoryPath, extension, recursive, type }) {
       recordTask(tasks, {
         type: "listDirectory",
@@ -262,10 +264,8 @@ async function hasRemoteModuleDependencies(
 
   visitedPaths.add(modulePath);
 
-  const source = await readTextFile(modulePath);
-  const importSpecifiers = getImportSpecifiers(source);
-
-  for (const specifier of importSpecifiers) {
+  const { specifiers } = await readModuleSource(modulePath);
+  for (const specifier of specifiers) {
     if (await moduleSpecifierHasRemoteDependency(modulePath, specifier, visitedPaths)) {
       return true;
     }
@@ -312,25 +312,6 @@ function isLocalSpecifier(specifier: string) {
     specifier.startsWith("/") ||
     specifier.startsWith("file:")
   );
-}
-
-function getImportSpecifiers(source: string) {
-  const importSpecifiers = new Set<string>();
-  const staticImportPattern =
-    /(?:import|export)\s+(?:type\s+)?(?:[\s\w{},*$]*?\s+from\s+)?["']([^"']+)["']/g;
-  const dynamicImportPattern = /import\(\s*["']([^"']+)["']\s*\)/g;
-
-  for (const pattern of [staticImportPattern, dynamicImportPattern]) {
-    for (const match of source.matchAll(pattern)) {
-      const specifier = match[1];
-
-      if (specifier) {
-        importSpecifiers.add(specifier);
-      }
-    }
-  }
-
-  return [...importSpecifiers];
 }
 
 function resolveDependencyPath(modulePath: string, specifier: string) {

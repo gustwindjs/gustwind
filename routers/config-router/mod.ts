@@ -19,6 +19,7 @@ import type {
 
 type Routes = Record<string, Route>;
 type ConfigRouterOptions = {
+  reuseBeforeMatch?: boolean;
   dataSourcesPath: string;
   memoizeDataSources?: boolean;
   routesPath: string;
@@ -51,7 +52,7 @@ const plugin: Plugin<ConfigRouterOptions, ConfigRouterContext> = {
     {
       cwd,
       outputDirectory,
-      options: { dataSourcesPath, memoizeDataSources, routesPath, emitAllRoutes },
+      options: { dataSourcesPath, memoizeDataSources, routesPath, emitAllRoutes, reuseBeforeMatch },
       load,
       renderComponent,
       renderComponentSync,
@@ -78,6 +79,9 @@ const plugin: Plugin<ConfigRouterOptions, ConfigRouterContext> = {
           pluginContext,
           routeConcurrency,
         }),
+      canReuseBeforeMatch: (url, context) =>
+        reuseBeforeMatch === true && !context.dataSourceCache &&
+        !context.dynamicRoutes.includes(trim(url, "/")),
       matchRoute: (url: string, pluginContext, buildDiagnostics) =>
         matchConfigRoute(url, pluginContext, buildDiagnostics),
       onMessage: ({ message, pluginContext }) =>

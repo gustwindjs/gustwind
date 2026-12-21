@@ -1,6 +1,6 @@
 function getMemo<I, R>(
   cache: {
-    get: (key: I) => R;
+    get: (key: I) => R | undefined;
     set: (key: I, value: R) => void;
   },
 ) {

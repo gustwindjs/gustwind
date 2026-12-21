@@ -109,6 +109,8 @@ type PluginParameters<O = Record<string, unknown>> = {
 
 type InitLoadApi = (tasks: Tasks) => LoadApi;
 type LoadApi = {
+  // Replay dependency reads for every caller, including concurrent cache hits.
+  memoize?<T>(fn: (key: string) => Promise<T>): (key: string) => Promise<T>;
   dir({ path, extension, recursive, type }: {
     path: string;
     type: string;
@@ -222,6 +224,8 @@ type PluginApi<C = Context> = {
   }):
     | Promise<{ routes: Record<string, Route>; tasks: Tasks }>
     | { routes: Record<string, Route>; tasks: Tasks };
+  // Only for deterministic matches fully described by expanded routes and logged inputs.
+  canReuseBeforeMatch?(url: string, pluginContext: C): boolean;
   matchRoute?(
     url: string,
     pluginContext: C,
@@ -317,6 +321,7 @@ type Route = {
   parentDataSources?: Record<string, unknown>;
   dataSources?: RouteDataSources;
   expand?: {
+    inheritDataSources?: boolean;
     context?: DataContext;
     matchBy?: {
       indexer: DataSource;

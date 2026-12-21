@@ -461,6 +461,63 @@ export const plugin = {
   }
 });
 
+test("config router can reuse tracked inputs before matching and replay shared reads", async () => {
+  const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-early-match-"));
+  const outputDirectory = path.join(cwd, "dist");
+  try {
+    const shared = path.join(cwd, "shared.txt");
+    const page = {
+      layout: "Page",
+      dataSources: { message: { operation: "read", parameters: [shared] } },
+    };
+    await writeFile(shared, "first");
+    await writeFile(path.join(cwd, "routes.json"), JSON.stringify({ "/": page, docs: page }));
+    await writeFile(path.join(cwd, "sources.ts"), `
+      export function init({ load }) {
+        return { read: load.memoize(path => load.textFile(path)) };
+      }
+    `);
+    await writeFile(path.join(cwd, "renderer.ts"), `
+      export const plugin = {
+        meta: { name: "renderer", description: "Test" },
+        init: () => ({ renderLayout: ({ route }) => "<p>" + route.context.message + "</p>" }),
+      };
+    `);
+    const build = (reuseBeforeMatch?: boolean) => buildNode({
+      cwd,
+      outputDirectory,
+      collectBenchmark: true,
+      incremental: true,
+      routeConcurrency: 2,
+      pluginDefinitions: [
+        {
+          path: path.resolve("routers/config-router/mod.ts"),
+          module: undefined as never,
+          options: { routesPath: "routes.json", dataSourcesPath: "sources.ts", reuseBeforeMatch },
+        },
+        { path: "./renderer.ts", module: undefined as never, options: {} },
+      ],
+    });
+    assert.equal((await build(true)).routesBuilt, 2);
+    const warm = await build(true);
+    assert.equal(warm.cacheHits, 2);
+    assert.deepEqual(warm.benchmark?.dataSourceResults, []);
+    await writeFile(shared, "second");
+    assert.equal((await build(true)).routesBuilt, 2);
+    assert.match(await readFile(path.join(outputDirectory, "docs/index.html"), "utf8"), /second/);
+    await rm(path.join(outputDirectory, "index.html"));
+    const missing = await build(true);
+    assert.equal(missing.cacheHits, 1);
+    assert.equal(missing.benchmark?.dataSourceResults.length, 1);
+    assert.equal((await build()).routesBuilt, 2);
+    const standard = await build();
+    assert.equal(standard.cacheHits, 2);
+    assert.equal(standard.benchmark?.dataSourceResults.length, 2);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
 test("gustwind-node incrementally rebuilds only routes affected by changed inputs", async () => {
   const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-node-build-incremental-"));
 

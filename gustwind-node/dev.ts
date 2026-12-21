@@ -4,6 +4,7 @@ import {
   type ServerResponse,
 } from "node:http";
 import { readFile } from "node:fs/promises";
+import { once } from "node:events";
 import * as path from "node:path";
 import {
   applyMatchRoutes,
@@ -19,11 +20,7 @@ import type { BuildWorkerEvent, PluginOptions } from "../types.ts";
 import { contentType } from "../utilities/contentType.ts";
 import { isDebugEnabled } from "../utilities/runtime.ts";
 import { stripVoidElementClosers } from "../utilities/stripVoidElementClosers.ts";
-import {
-  createServer as createViteServer,
-  type Plugin,
-  type ViteDevServer,
-} from "vite";
+import type { Plugin, ViteDevServer } from "vite";
 
 const DEBUG = isDebugEnabled();
 
@@ -79,6 +76,12 @@ async function startDevServer(options: DevServerOptions): Promise<DevServer> {
 
   await watchTasks(vite, watchedPaths, state.runtime.initialTasks);
   await addWatchPaths(vite, watchedPaths, watchPaths);
+  // Chokidar's add() returns before its initial scan finishes. Vite may
+  // already have emitted ready; only wait on watchers known to be starting.
+  const watcher = vite.watcher;
+  if ("_readyEmitted" in watcher && watcher._readyEmitted === false) {
+    await once(watcher, "ready");
+  }
 
   registerDevMiddleware({ reqState: state, vite, watchedPaths });
 
@@ -124,7 +127,7 @@ function createDevHttpServer(
   });
 }
 
-function createDevViteServer(
+async function createDevViteServer(
   {
     cwd,
     host,
@@ -141,7 +144,8 @@ function createDevViteServer(
     watchedPaths: Set<string>;
   },
 ) {
-  return createViteServer({
+  const { createServer } = await import("vite");
+  return createServer({
     appType: "custom",
     root: cwd,
     plugins: [

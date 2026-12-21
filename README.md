@@ -56,6 +56,10 @@ When the previous build cache is still valid, `npm run build` rebuilds only the 
 
 Production builds also render independent routes with bounded concurrency, defaulting to `available CPUs - 1` to keep the machine responsive without underutilizing it. Use `gustwind --route-concurrency <count>` or `buildNode({ routeConcurrency: <count>, ... })` when you want a fixed benchmark setting across machines.
 
+The config router supports `reuseBeforeMatch: true` for deterministic, file-backed sites. This site enables it in both plugin configurations. Gustwind checks the expanded route, recorded dependencies and outputs before resolving page data. Route discovery still runs so that added and deleted pages are detected. Leave this option off for data from APIs, clocks, environment variables or other untracked inputs. Multiple routers, dynamic routes and shared data-source memoization keep the regular match-first behavior.
+
+Use `load` for every file dependency. In Node, `load.memoize(fn)` caches an asynchronous function of one string key and records its reads for each calling route. If expanded pages only need the index and their own data, set `expand.inheritDataSources` to `false` to skip resolving the parent's data sources during expansion. The default is `true`.
+
 Use `gustwind --build --progress` or `npm run build -- --progress` to print route completion counts while a production build runs.
 
 `npm run build` skips Pagefind indexing and Open Graph image generation. Use `npm run build:release` for deployment, browser tests, and previews that need search or social images. The OG plugin caches PNGs in `.gustwind/persistent-assets/og` by rendered SVG and Sharp versions. Clear this directory and run a full release build after changing system fonts.

@@ -1,6 +1,7 @@
 import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { fingerprint } from "./buildCache.ts";
+import { readModuleSource, withModuleSources } from "./moduleSource.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createReadStream, createWriteStream, type Dirent } from "node:fs";
 import { pipeline } from "node:stream/promises";
@@ -122,11 +123,10 @@ async function fetchCacheSourceFile(
 
 const dependencyCache = new AsyncLocalStorage<{
   hashes: Map<string, Promise<string | null>>;
-  modules: Map<string, ReturnType<typeof readModuleSource>>;
 }>();
 
 function withDependencyCache<T>(build: () => Promise<T>) {
-  return dependencyCache.run({ hashes: new Map(), modules: new Map() }, build);
+  return withModuleSources(() => dependencyCache.run({ hashes: new Map() }, build));
 }
 
 async function hashDependencyTasks(cwd: string, tasks: DependencyTask[]) {
@@ -774,15 +774,11 @@ async function hashModule(
   }
 
   visitedPaths.add(modulePath);
-  // Recursive hashes depend on the traversal's visited set. Share only parsing.
-  const modules = dependencyCache.getStore()?.modules;
-  const pending = modules?.get(modulePath) ?? readModuleSource(modulePath);
-  modules?.set(modulePath, pending);
-  const parsed = await pending;
-
-  if (!parsed) {
-    return hashMissingDependency();
-  }
+  const parsed = await readModuleSource(modulePath).catch((error) => {
+    if (isMissingFileError(error)) return undefined;
+    throw error;
+  });
+  if (!parsed) return hashMissingDependency();
 
   const hash = createHash("sha256");
 
@@ -815,19 +811,6 @@ async function hashModuleImports(
   return hash.digest("hex");
 }
 
-async function readModuleSource(modulePath: string) {
-  try {
-    const source = await readFile(modulePath, "utf8");
-    return { source, specifiers: getImportSpecifiers(source) };
-  } catch (error) {
-    if (isMissingFileError(error)) {
-      return;
-    }
-
-    throw error;
-  }
-}
-
 function hashMissingDependency() {
   return createHash("sha256").update(MISSING_DEPENDENCY_HASH).digest("hex");
 }
@@ -848,25 +831,6 @@ async function hashImportSpecifier(
   }
 
   return (await hashModule(dependencyPath, visitedPaths)) || "";
-}
-
-function getImportSpecifiers(source: string) {
-  const importSpecifiers = new Set<string>();
-  const staticImportPattern =
-    /(?:import|export)\s+(?:type\s+)?(?:[\s\w{},*$]*?\s+from\s+)?["']([^"']+)["']/g;
-  const dynamicImportPattern = /import\(\s*["']([^"']+)["']\s*\)/g;
-
-  for (const pattern of [staticImportPattern, dynamicImportPattern]) {
-    for (const match of source.matchAll(pattern)) {
-      const specifier = match[1];
-
-      if (specifier) {
-        importSpecifiers.add(specifier);
-      }
-    }
-  }
-
-  return [...importSpecifiers];
 }
 
 function resolveCacheSource(

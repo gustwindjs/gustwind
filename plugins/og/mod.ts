@@ -1,6 +1,4 @@
 import * as path from "node:path";
-// Note that this depends on --allow-ffi
-import sharp from "sharp";
 import { fingerprint } from "../../utilities/buildCache.ts";
 import { cachedBinaryAsset } from "../../utilities/persistentAssetCache.ts";
 import { htmlispToHTML } from "../../htmlisp/mod.ts";
@@ -44,7 +42,8 @@ const plugin: Plugin<OgPluginOptions> = {
     const ogLayout = await load.textFile(layout);
     const pending = new Map<string, Promise<Buffer>>();
 
-    function renderPng(svg: string) {
+    async function renderPng(svg: string) {
+      const { default: sharp } = await import("sharp");
       const key = fingerprint(JSON.stringify(["png-v1", sharp.versions, svg]));
       const existing = pending.get(key);
       if (existing) return existing;
