@@ -163,8 +163,10 @@ the explicit compatibility override.
   `utilities`, `componentUtilities`, `renderOptions`), `HtmlispRenderOptions`
   (`escapeByDefault`), `Attributes`, `Components`, `Context`, `HTMLispComponent`,
   `RawHtml`, `Utilities`. Only pass trusted markup to `raw`.
-- **Experimental:** `compile(template)` with `render` and `renderSync`,
-  `renderOptions.decodeTemplateEntities` (opt-in with escaping enabled),
+- **Standalone HTMLisp 1.0:** also guarantees `compile(template)` with
+  `render` and `renderSync`. This addition remains experimental in Gustwind
+  until its own API review.
+- **Experimental:** `renderOptions.decodeTemplateEntities` (opt-in with escaping enabled),
   `onComponentRender`, `Element`, `ForeachBinding`,
   `astToHTMLSync`, `parseLatex`, `parseBibtexCollection`, `BibtexCollection`
   and the default expressions `blocks`, `cites`, `doubles`, `el`, `element`,

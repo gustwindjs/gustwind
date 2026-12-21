@@ -13,6 +13,10 @@ const cases = [
   ["unique", "<p>Unique</p>", 1500],
 ];
 
+// Local release check on a comparable machine. Shared CI timings vary.
+const budgets = { static: 0.5, bindings: 2.5, component: 5, loop: 18,
+  nested: 29, escaping: 7, unique: 2.2 };
+
 console.log(`Node ${process.version}; median µs/render, retained MiB after five batches`);
 for (const [name, htmlInput, count] of cases) {
   const options = {
@@ -42,6 +46,11 @@ for (const [name, htmlInput, count] of cases) {
     }
     global.gc();
     const retained = (process.memoryUsage().heapUsed - before) / 2 ** 20;
-    console.log(name, sync ? "sync" : "async", samples.sort((a, b) => a - b)[2].toFixed(2), retained.toFixed(2));
+    const median = samples.sort((a, b) => a - b)[2];
+    console.log(name, sync ? "sync" : "async", median.toFixed(2), retained.toFixed(2));
+    if (process.argv.includes("--check") && (median > budgets[name] || retained > 2)) {
+      console.error(`${name} exceeded ${budgets[name]} µs/render or 2 MiB retained heap`);
+      process.exitCode = 1;
+    }
   }
 }

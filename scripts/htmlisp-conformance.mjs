@@ -33,8 +33,10 @@ for (const [api, version] of [[standalone, htmlispVersion], [bundled, gustwindVe
       assert.equal(await renderer({ htmlInput, context: { message }, renderOptions: { escapeByDefault } }),
         `<p title="${text}">${text}</p>`);
     }
-    assert.equal(await renderer({ htmlInput: '<p &children="message"></p>',
-      context: { message: standalone.raw(message) } }), `<p>${message}</p>`);
+    for (const other of [standalone, bundled]) {
+      assert.equal(await renderer({ htmlInput: '<p &children="message"></p>',
+        context: { message: other.raw(message) } }), `<p>${message}</p>`);
+    }
   }
   if (escaped) assert.equal(api.isRawHtml(JSON.parse(JSON.stringify(api.raw(message)))), false);
   for (const { input, output } of examples) {

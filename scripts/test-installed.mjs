@@ -27,7 +27,13 @@ try {
     archives.push(`./${packed.filename}`);
   }
   await writeFile(path.join(cwd, "package.json"), '{"private":true,"type":"module"}');
-  node([npm, "install", "--engine-strict", "--no-audit", "--no-fund", "--prefer-offline", ...archives]);
+  // Install standalone first: Gustwind's dependency tree could mask missing
+  // runtime dependencies in the smaller tarball.
+  const install = [npm, "install", "--engine-strict", "--no-audit", "--no-fund", "--prefer-offline"];
+  node([...install, archives[1]]);
+  await copyFile(new URL("./standalone-htmlisp.mjs", import.meta.url), path.join(cwd, "standalone-htmlisp.mjs"));
+  console.log(node(["standalone-htmlisp.mjs", packages[1].version]).trim());
+  node([...install, archives[0]]);
   const paths = [];
   for (const { name, version } of packages) {
     const pkg = JSON.parse(await readFile(path.join(cwd, "node_modules", name, "package.json")));

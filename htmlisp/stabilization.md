@@ -10,9 +10,18 @@
 - [x] H04 Add component traces and prevent unbounded template recursion.
   HTMLisp errors include call sites without dumping context to the console.
   Utility exceptions pass through unchanged.
-- [ ] H05 Specify stable APIs and resolve language compatibility questions.
-- [ ] H06 Verify the migration guide and standalone package in isolation.
-- [ ] H07 Establish performance budgets and repeat the quality gate.
+- [x] H05 Specify stable APIs and resolve language compatibility questions.
+  The [guide](README.md) recommends aliases, explicit raw wrappers and
+  fixed template sources. No syntax was deprecated: item fields and raw
+  lookups remain compatible, and `noop` still provides local scope.
+- [x] H06 Verify the migration guide and standalone package in isolation.
+  Installed tests exercise the standalone package before Gustwind and then
+  check the two packages together, including raw values in both directions.
+- [x] H07 Establish performance budgets and repeat the quality gate.
+  Candidate `1.0.0-rc.1` passed 675 Node and seven browser tests, the 23
+  installed entry points and all 14 local benchmark checks on Node 26.15.1.
+  The local release tarball passed a separate standalone installation and
+  `node scripts/publish-release.mjs htmlisp` dry run.
 - [ ] H08 Verify a candidate tarball and hosted release dry run.
 - [ ] H09 Publish to `next`, verify provenance and integrity, then promote
   a separately verified stable build to `latest`.

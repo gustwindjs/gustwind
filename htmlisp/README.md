@@ -31,6 +31,54 @@ async entry point if either can return a promise. Sync rendering throws when
 a utility or component returns a promise, including inside nested calls.
 Errors thrown by utilities propagate to the caller in both modes.
 
+## Standalone 1.0 reference
+
+Use Node.js 24 or newer with ES modules. To test the candidate after it is
+published, install `htmlisp@1.0.0-rc.1`. Save this as `example.mjs` and run
+`node example.mjs`:
+
+```js
+import { compile } from "htmlisp";
+
+const list = compile('<ul &foreach="items as item"><li &children="item.name" /></ul>');
+console.log(list.renderSync({ context: { items: [{ name: "A & B" }] } }));
+// <ul><li>A &amp; B</li></ul>
+```
+
+The standalone 1.x contract covers `compile`, `render` and `renderSync` on
+its result, `htmlispToHTML`, `htmlispToHTMLSync`, `raw`, `isRawHtml` and
+`unwrapRawHtml`. Stable types are `HtmlispToHTMLParameters`, `HtmlispRenderOptions`,
+`Attributes`, `Components`, `HTMLispComponent`, `Context`, `RawHtml` and
+`Utilities`. Timing hooks, entity decoding, AST interfaces, LaTeX and BibTeX
+helpers are experimental. Treat raw wrappers as opaque.
+
+| Syntax | Meaning |
+| --- | --- |
+| `title="hello"` / `disabled` | Quoted literal / boolean attribute |
+| `&title="post.title"` | Scoped data lookup |
+| `&children="(get props title)"` | Explicit lookup; prepend to literal children |
+| `&attrs="attributes"` | Attribute map; explicit attributes win |
+| `&foreach="posts as post"` | Repeat children with an item alias |
+| `&visibleIf="enabled"` | Conditionally render the element |
+| `<Card />` / `<slot name="body">…</slot>` | Component / named content |
+| `<fragment>` / `<noop>` | Wrapper-free output / local scope and optional dynamic `type` |
+
+Use matching case-sensitive closing tags or `/>` even for HTML void
+elements. HTMLisp normally expands `<br />` to `<br></br>`. Quote values
+with single quotes, double quotes or backticks. Use single quotes inside
+calls for literal arguments containing spaces. HTML comments and `__`
+attributes are omitted. Indentation-only text between tags can be dropped;
+put significant spaces in a text binding. Literal lowercase `script` and
+`style` bodies end at their exact closing tag.
+
+`compile` checks the supplied source for incomplete or mismatched tags,
+duplicate attributes, missing quotes and unbalanced calls. The regular
+renderers retain recovery for partial input (for example `</wrong>` can
+close the current element). Compile each separately supplied component
+source to check it before rendering. HTMLisp allows 128 nested elements,
+128 nested calls and 64 nested template invocations. These are separate
+limits; arbitrary user JavaScript and data sizes remain the caller's responsibility.
+
 ## Repeated rendering
 
 The regular renderers cache parsed templates by source text. For a fixed
@@ -118,6 +166,22 @@ The Lisp-style form remains fully supported and is still useful when you want ut
 ## Escaping And Raw HTML
 
 ### Migrating to 1.0
+
+When upgrading from `0.100.0`, first run your templates with escaping
+enabled and check generated HTML. Prefer `items as item` and `item.title`
+over implicit item fields, which can shadow outer props. Existing item
+fields remain available. Prefer passing `raw(trustedHtml)` from JavaScript:
+the template utility `(raw name)` looks up the string first and falls back
+to the literal if missing. Use `fragment` for grouping and `noop` for local
+bindings. Both remain supported.
+
+Keep data in bindings. Function component results and strings passed to
+`render` are trusted template source. Never concatenate untrusted input into
+them. Select dynamic tag names, `&attrs` keys, URL schemes, scripts and
+styles from application-controlled allowlists. Invalid dynamic tag names
+and attribute separators now throw. Syntactically valid names such as
+`onclick` still require an application policy. Raw values bypass escaping
+even in attributes; never put trusted HTML fragments in attribute values.
 
 Starting with 1.0 candidates, both renderers escape text and attribute
 values by default. Each package switches at its own 1.0 release. To preview

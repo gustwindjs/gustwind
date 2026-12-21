@@ -22,6 +22,13 @@ Caller-supplied mutable ASTs bypass these optimizations.
 
 ## Measurement
 
+For candidate checks run `npm run benchmark:htmlisp -- --check` on an idle
+machine comparable to the baseline. In either mode the median limits in
+µs/render are static 0.5, bindings 2.5, component 5, loop 18, nested 29,
+escaping 7 and unique 2.2. The retained heap limit is 2 MiB per sample.
+Investigate repeatable failures with three runs before shipping. These
+local budgets allow for timing variance and are unsuitable for shared CI.
+
 On macOS with Node 26.15.1, compare source revision `6f56da44` (Gustwind
 1.0.0 runtime) with `4eeafffe`. Run the same `scripts/benchmark-htmlisp.mjs`
 from the latter revision in both checkouts with `node --expose-gc`. The
