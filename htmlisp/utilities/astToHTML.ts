@@ -1,300 +1,152 @@
+import type { Context, Element } from "../types.ts";
 import { parseExpressions } from "./parseExpressions.ts";
+import { assertSyncResult } from "./applyUtilitySync.ts";
 import { renderElement } from "./renderElement.ts";
-import type {
-  Components,
-  Context,
-  Element,
-  HtmlispRenderOptions,
-  HtmlispToHTMLParameters,
-} from "../types.ts";
-import type { Utilities } from "../../types.ts";
 import { renderTextValue } from "./runtime.ts";
+import { escapedByDefault } from "./defaults.ts";
+import { attributesFor, isStatic, templateFor } from "./template.ts";
 import {
-  assertNamedSlots,
-  createComponentProps,
-  createForeachProps,
-  createRenderComponentParameters,
-  createRenderContext,
-  getComponentOrThrow,
-  getExpressionUtilities,
-  getForeachItems,
-  getSlotElements,
-  isComponentTag,
-  isHidden,
-  literalRawText,
-  type RenderContext,
-  slotsToObject,
+  assertNamedSlots, createComponentProps, createForeachProps,
+  createRenderComponentParameters, createRenderContext, getComponentOrThrow,
+  getExpressionUtilities, getForeachItems, getSlotElements, isComponentTag,
+  isHidden, literalRawText, type RenderContext, slotsToObject,
 } from "./astToHTMLShared.ts";
 
-// Currently this contains htmlisp syntax specific logic but technically
-// that could be decoupled as well.
-// TODO: Derive this type from HtmlispToHTMLParameters
-async function astToHTML(
-  ast: (string | Element)[],
-  htmlispToHTML: (args: HtmlispToHTMLParameters) => unknown,
-  context?: Context,
-  props?: Context,
-  initialLocal?: Context,
-  utilities?: Utilities,
-  componentUtilities?: Record<string, Utilities>,
-  components?: Components,
-  renderOptions?: HtmlispRenderOptions,
-  // Helper for debugging
-  parentAst?: (string | Element)[],
-): Promise<string> {
-  const renderContext = createRenderContext(
-    ast,
-    htmlispToHTML,
-    context,
-    props,
-    utilities,
-    componentUtilities,
-    components,
-    renderOptions,
-    parentAst,
-  );
+type Output = string | Promise<string>;
+type Scope = RenderContext & { sync: boolean };
+export type RenderArguments = [
+  ast: RenderContext["ast"], render: RenderContext["htmlispToHTML"],
+  context?: Context, props?: Context, local?: Context,
+  utilities?: RenderContext["utilities"], componentUtilities?: RenderContext["componentUtilities"],
+  components?: RenderContext["components"], options?: RenderContext["renderOptions"],
+  parentAst?: RenderContext["ast"],
+];
 
-  return (await Promise.all(
-    ast.map((tag) => renderTag(tag, renderContext, initialLocal)),
-  )).join("");
+export async function astToHTML(...args: RenderArguments) {
+  return renderTree(false, ...args);
 }
 
-async function renderTag(
-  tag: string | Element,
-  renderContext: RenderContext,
-  initialLocal?: Context,
-) {
-  if (typeof tag === "string") {
-    return renderTextValue(tag, renderContext.renderOptions);
-  }
-
-  const renderState = await createTagRenderState(
-    tag,
-    renderContext,
-    initialLocal,
-  );
-
-  return renderElementTag(renderState);
+export function renderTree(sync: true, ...args: RenderArguments): string;
+export function renderTree(sync: false, ...args: RenderArguments): Output;
+export function renderTree(sync: boolean, ...args: RenderArguments): Output {
+  const [ast, render, context, props, local, utilities, componentUtilities, components, options, parentAst] = args;
+  const scope = createRenderContext(ast, render, context, props, utilities,
+    componentUtilities, components, options, parentAst);
+  return nodes({ ...scope, sync }, local);
 }
 
-type TagRenderState = {
-  tag: Element;
-  renderContext: RenderContext;
-  local: Context | undefined;
-  parsedAttributes: Context;
-  isComponent: Components | boolean | undefined;
-};
-
-async function createTagRenderState(
-  tag: Element,
-  renderContext: RenderContext,
-  initialLocal?: Context,
-): Promise<TagRenderState> {
-  const isComponent = isComponentTag(tag.type, renderContext.components);
-  let local = initialLocal;
-  const parsedAttributes = await parseExpressions(
-    tag.attributes,
-    {
-      context: renderContext.context || {},
-      props: renderContext.props || {},
-      local,
-    },
-    getExpressionUtilities(tag.type, isComponent, renderContext),
-  );
-
-  if (tag.type === "noop") {
-    local = parsedAttributes;
+// Keep synchronous runs allocation-light. Once an async sibling starts, all
+// remaining siblings still run and Promise.all observes failures in order.
+function join<T>(items: T[], sync: boolean, render: (item: T) => Output): Output {
+  let text = "";
+  let pending: Output[] | undefined;
+  for (const item of items) {
+    let output: Output;
+    try {
+      output = render(item);
+    } catch (error) {
+      if (sync) throw error;
+      output = Promise.reject(error);
+    }
+    if (pending) pending.push(output);
+    else if (typeof output === "string") text += output;
+    else pending = [output];
   }
-
-  return {
-    tag,
-    renderContext,
-    local,
-    parsedAttributes,
-    isComponent,
-  };
+  return pending ? Promise.all(pending).then((parts) => text + parts.join("")) : text;
 }
 
-async function renderElementTag(renderState: TagRenderState) {
-  const { tag, parsedAttributes, local, renderContext, isComponent } =
-    renderState;
-
-  if (isHidden(parsedAttributes)) {
-    return "";
-  }
-
-  if (parsedAttributes.foreach) {
-    return renderForeachElement(renderState);
-  }
-
-  const renderedChildren = renderChildren(tag, local, renderContext);
-
-  if (isComponent) {
-    return renderComponent(
-      tag,
-      parsedAttributes,
-      await renderedChildren,
-      local,
-      renderContext,
-    );
-  }
-
-  return renderElement(
-    parsedAttributes,
-    tag,
-    await renderedChildren,
-    renderContext.renderOptions,
-  );
+function nodes(scope: Scope, local?: Context): Output {
+  if (scope.ast.length === 1) return renderTag(scope.ast[0], scope, local);
+  return join(scope.ast, scope.sync, (tag) => renderTag(tag, scope, local));
 }
 
-async function renderForeachElement(
-  { tag, parsedAttributes, local, renderContext }: TagRenderState,
-) {
-  return renderElement(
-    parsedAttributes,
-    tag,
-    await renderForeachChildren(tag, parsedAttributes, local, renderContext),
-    renderContext.renderOptions,
-  );
+function staticMarkup(tag: Element, scope: Scope): string {
+  let children = literalRawText(tag);
+  if (children === undefined) {
+    children = "";
+    for (const child of tag.children) {
+      children += typeof child === "string"
+        ? renderTextValue(child, scope.renderOptions)
+        : staticMarkup(child, scope);
+    }
+  }
+  return renderElement(tag.attributes ?? {}, tag, children, scope.renderOptions);
 }
 
-async function renderForeachChildren(
-  tag: Element,
-  parsedAttributes: Context,
-  local: Context | undefined,
-  renderContext: RenderContext,
-) {
-  const { items, alias } = getForeachItems(parsedAttributes);
+function renderTag(tag: string | Element, scope: Scope, local?: Context): Output {
+  if (typeof tag === "string") return renderTextValue(tag, scope.renderOptions);
+  const template = templateFor(tag);
+  if (template && isStatic(tag, template)) {
+    const key = (scope.renderOptions?.escapeByDefault ?? escapedByDefault) ? "escaped" : "unescaped";
+    return template[key] ??= staticMarkup(tag, scope);
+  }
+  const component = isComponentTag(tag.type, scope.components);
+  const entries = attributesFor(tag, template);
+  const attrs = entries.length ? parseExpressions(
+    entries, { context: scope.context ?? {}, props: scope.props ?? {}, local },
+    getExpressionUtilities(tag.type, component, scope), scope.sync,
+  ) : {};
+  return attrs instanceof Promise
+    ? attrs.then((values) => element(tag, scope, local, values, component))
+    : element(tag, scope, local, attrs, component);
+}
+
+function descend(scope: Scope, tag: Element, local?: Context, props = scope.props) {
+  return nodes({ ...scope, parentAst: scope.ast, ast: tag.children, props }, local);
+}
+
+function element(
+  tag: Element, scope: Scope, local: Context | undefined, attrs: Context, component: boolean,
+): Output {
+  if (isHidden(attrs)) return "";
+  if (tag.type === "noop") local = attrs;
   const literal = literalRawText(tag);
-  if (literal !== undefined) return literal.repeat(items.length);
-
-  return (await Promise.all(
-    items.map((p) =>
-      astToHTML(
-        tag.children,
-        renderContext.htmlispToHTML,
-        renderContext.context,
-        createForeachProps(renderContext.props, p, alias),
-        local,
-        renderContext.utilities,
-        renderContext.componentUtilities,
-        renderContext.components,
-        renderContext.renderOptions,
-        renderContext.ast,
-      )
-    ),
-  )).join("");
+  let children: Output;
+  if (attrs.foreach) {
+    const { items, alias } = getForeachItems(attrs);
+    component = false;
+    children = literal !== undefined ? literal.repeat(items.length)
+      : join(items, scope.sync, (item) => descend(scope, tag, local, createForeachProps(scope.props, item, alias)));
+  } else {
+    children = literal ?? (tag.children.length ? descend(scope, tag, local) : "");
+  }
+  function finish(content: string) {
+    return component ? renderComponent(tag, scope, local, attrs, content)
+      : renderElement(attrs, tag, content, scope.renderOptions);
+  }
+  return typeof children === "string" ? finish(children) : children.then(finish);
 }
 
-function renderChildren(
-  tag: Element,
-  local: Context | undefined,
-  renderContext: RenderContext,
-) {
-  return literalRawText(tag) ?? astToHTML(
-    tag.children,
-    renderContext.htmlispToHTML,
-    renderContext.context,
-    renderContext.props,
-    local,
-    renderContext.utilities,
-    renderContext.componentUtilities,
-    renderContext.components,
-    renderContext.renderOptions,
-    renderContext.ast,
-  );
+function renderComponent(
+  tag: Element, scope: Scope, local: Context | undefined, attrs: Context, children: string,
+): Output {
+  const measure = scope.renderOptions?.onComponentRender;
+  const start = measure ? performance.now() : 0;
+  const component = getComponentOrThrow(tag, scope);
+  const slots = getSlotElements(tag);
+  const fromFunction = typeof component === "function";
+
+  function render(values: string[]): Output {
+    const pairs = slots.map((slot, i): [string, string] => [slot.attributes?.name as string, values[i]]);
+    assertNamedSlots(pairs);
+    const props = createComponentProps(tag, attrs, slotsToObject(pairs, !fromFunction), children, fromFunction, scope);
+    const input = typeof component === "function" ? component(props) : component;
+    function done(output: string) {
+      measure?.({ componentName: tag.type, durationMs: performance.now() - start });
+      return output;
+    }
+    function nested(source: string) {
+      const output = scope.htmlispToHTML(createRenderComponentParameters(tag, source, props, scope));
+      if (scope.sync) {
+        assertSyncResult(output, "Component", tag.type);
+        return done(String(output ?? ""));
+      }
+      return Promise.resolve(output).then((result) => done(String(result ?? "")));
+    }
+    if (scope.sync) assertSyncResult(input, "Component", tag.type);
+    return typeof input === "string" ? nested(input) : Promise.resolve(input).then(nested);
+  }
+  if (!slots.length) return render([]);
+  if (scope.sync) return render(slots.map((slot) => descend(scope, slot, local) as string));
+  return Promise.all(slots.map(async (slot) => descend(scope, slot, local))).then(render);
 }
-
-async function renderComponent(
-  tag: Element,
-  parsedAttributes: Context,
-  componentChildren: string,
-  local: Context | undefined,
-  renderContext: RenderContext,
-) {
-  const startTime = globalThis.performance?.now?.() ?? Date.now();
-  const foundComponent = getComponentOrThrow(tag, renderContext);
-
-  const componentSlots = await slotsToProps(
-    renderContext.ast,
-    tag,
-    renderContext.htmlispToHTML,
-    renderContext.context,
-    renderContext.props,
-    local,
-    renderContext.utilities,
-    renderContext.componentUtilities,
-    renderContext.components,
-    renderContext.renderOptions,
-    typeof foundComponent !== "function",
-  );
-  const componentProps = createComponentProps(
-    tag,
-    parsedAttributes,
-    componentSlots,
-    componentChildren,
-    typeof foundComponent === "function",
-    renderContext,
-  );
-  const renderedComponent = typeof foundComponent === "function"
-    ? await foundComponent(componentProps)
-    : foundComponent;
-
-  const rendered = await renderContext.htmlispToHTML(createRenderComponentParameters(
-    tag,
-    renderedComponent,
-    componentProps,
-    renderContext,
-  ));
-
-  renderContext.renderOptions?.onComponentRender?.({
-    componentName: tag.type,
-    durationMs: (globalThis.performance?.now?.() ?? Date.now()) - startTime,
-  });
-
-  return rendered;
-}
-
-async function slotsToProps(
-  ast: (string | Element)[],
-  tag: Element,
-  htmlispToHTML: (args: HtmlispToHTMLParameters) => unknown,
-  context?: Context,
-  props?: Context,
-  local?: Context,
-  utilities?: Utilities,
-  componentUtilities?: Record<string, Utilities>,
-  components?: Components,
-  renderOptions?: HtmlispRenderOptions,
-  wrapRenderedOutput?: boolean,
-) {
-  // @ts-expect-error Filter breaks the type here
-  const slots: [string | null, string | null][] = await Promise.all(
-    getSlotElements(tag).map(
-      async (o) =>
-        typeof o !== "string" &&
-        [
-          o.attributes?.name,
-          await astToHTML(
-            o.children,
-            htmlispToHTML,
-            context,
-            props,
-            local,
-            utilities,
-            componentUtilities,
-            components,
-            renderOptions,
-            // Pass original ast to help with debugging
-            ast,
-          ),
-        ],
-    ).filter(Boolean),
-  );
-
-  assertNamedSlots(slots);
-
-  return slotsToObject(slots, wrapRenderedOutput);
-}
-
-export { astToHTML };

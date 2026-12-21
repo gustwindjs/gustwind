@@ -11,6 +11,7 @@ function characterGenerator(s: string) {
   let i = 0;
 
   return {
+    source: s,
     get(offset = 0) {
       if (s.length > i + offset) {
         return s[i + offset];

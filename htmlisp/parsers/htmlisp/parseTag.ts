@@ -1,5 +1,6 @@
 import { parseAttributes } from "./parseAttributes.ts";
 import { cacheParser } from "../../utilities/parseCache.ts";
+import { rememberTag } from "../../utilities/template.ts";
 import { characterGenerator } from "../characterGenerator.ts";
 import type { CharacterGenerator } from "../types.ts";
 import type { Element } from "../../types.ts";
@@ -29,7 +30,6 @@ type TagStateParser = (
   getCharacter: CharacterGenerator,
   isChild?: boolean,
 ) => boolean;
-const LIMIT = 100000;
 const tagStateParsers: Record<State, TagStateParser> = {
   [STATES.IDLE]: parseIdle,
   [STATES.PARSE_CHILDREN]: parseChildren,
@@ -63,13 +63,15 @@ function parseTag(
     depth: 0,
   };
 
-  for (let i = 0; i < LIMIT; i++) {
+  // A state may rewind one character between transitions. Scale the guard
+  // with the input instead of silently truncating long text at 100k steps.
+  const limit = 8 * (getCharacter.source.length + 1);
+  for (let i = 0; i < limit; i++) {
     if (parseTagState(parseState, getCharacter, isChild)) {
-      break;
+      return getParseTagResult(parseState);
     }
   }
-
-  return getParseTagResult(parseState);
+  throw new SyntaxError(`HTMLisp parser stalled at offset ${getCharacter.getIndex()}`);
 }
 
 function getParseTagResult(parseState: ParseTagState) {
@@ -192,6 +194,7 @@ function parseTagOpening(
 
   parseState.content = "";
   parseState.currentTag = { type: "", attributes: {}, children: [] };
+  rememberTag(parseState.currentTag, getCharacter.source, getCharacter.getIndex() - 1);
   parseState.capturedTags.push(parseState.currentTag);
 }
 
@@ -239,7 +242,12 @@ function parseChildren(
   }
 
   if (c) {
-    parseState.content += c;
+    const source = getCharacter.source;
+    const start = getCharacter.getIndex() - 1;
+    const next = source.indexOf("<", start);
+    const end = next < 0 ? source.length : next;
+    parseState.content += source.slice(start, end);
+    getCharacter.setIndex(end);
 
     return false;
   }

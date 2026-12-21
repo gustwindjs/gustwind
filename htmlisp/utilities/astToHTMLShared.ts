@@ -213,7 +213,7 @@ function createRenderComponentParameters(
 }
 
 function getSlotElements(tag: Element) {
-  return tag.children.filter((o) => typeof o !== "string" && o.type === "slot");
+  return tag.children.filter((o): o is Element => typeof o !== "string" && o.type === "slot");
 }
 
 function assertNamedSlots(slots: [string | null, string | null][]) {

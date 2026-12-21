@@ -1,95 +1,64 @@
+import type { Context, Utilities } from "../../types.ts";
 import { applyUtility } from "./applyUtility.ts";
-import type { Attributes, Context } from "../types.ts";
-import type { Utilities, Utility } from "../../types.ts";
-import {
-  createEvaluatedAttribute,
-  createForeachBinding,
-  isBoundAttribute,
-  parseBoundAttribute,
-  parseForeachAttribute,
-  parseStaticAttribute,
-  shouldSkipAttribute,
-} from "./parseExpressionsShared.ts";
+import { applyUtilitySync, assertSyncResult } from "./applyUtilitySync.ts";
+import { getUtility } from "./applyUtilityShared.ts";
+import type { attributesFor } from "./template.ts";
 
-async function parseExpressions(
-  attributes: Attributes | undefined,
-  context: Context,
-  utilities: Utilities,
-) {
-  if (!attributes) {
-    return {};
+type Attributes = ReturnType<typeof attributesFor>;
+
+function assign(result: Context, entry: Attributes[number], value: unknown) {
+  const { key } = entry;
+  if (value === undefined && key !== "visibleIf") return;
+  const output = entry.expression && key === "foreach" ? { items: value, alias: entry.alias } : value;
+  // Match Object.fromEntries even for a bound &__proto__ attribute.
+  if (key === "__proto__") {
+    Object.defineProperty(result, key, { value: output, enumerable: true, configurable: true, writable: true });
+  } else {
+    result[key] = output;
   }
-
-  const entries = (await Promise.all(
-    Object.entries(attributes).map(([name, value]) =>
-      parseExpressionEntry(name, value, context, utilities)
-    ),
-  )).filter(Boolean);
-
-  // @ts-expect-error This is fine
-  return Object.fromEntries(entries);
 }
 
-async function parseExpressionEntry(
-  name: string,
-  value: unknown,
+export function parseExpressions(
+  entries: Attributes,
   context: Context,
   utilities: Utilities,
-) {
-  if (shouldSkipAttribute(name)) {
-    return;
+  sync: boolean,
+): Context | Promise<Context> {
+  const result: Context = {};
+  let pending: unknown[] | undefined;
+  let first = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    const call = entry.expression;
+    let value = entry.literal;
+    if (call) {
+      try {
+        if (entry.leaf) {
+          value = getUtility(utilities, call).apply(context, call.parameters ?? []);
+          if (sync) assertSyncResult(value, "Utility", call.utility);
+        } else {
+          value = sync ? applyUtilitySync(call, utilities, context) : applyUtility(call, utilities, context);
+        }
+        if (!sync && !pending && value != null && typeof (value as PromiseLike<unknown>).then === "function") {
+          pending = [];
+          first = i;
+        }
+      } catch (error) {
+        if (sync) throw error;
+        if (!pending) {
+          pending = [];
+          first = i;
+        }
+        value = Promise.reject(error);
+      }
+    }
+    if (pending) pending.push(value);
+    else assign(result, entry, value);
   }
-
-  return isBoundAttribute(name, value)
-    ? await parseBoundExpressionEntry(name, value, context, utilities)
-    : parseStaticAttribute(name, value);
+  if (!pending) return result;
+  // Start all bindings together but commit their values in source order.
+  return Promise.all(pending).then((values) => {
+    for (let i = 0; i < values.length; i++) assign(result, entries[first + i], values[i]);
+    return result;
+  });
 }
-
-async function parseBoundExpressionEntry(
-  name: string,
-  value: unknown,
-  context: Context,
-  utilities: Utilities,
-) {
-  return name === "&foreach"
-    ? await parseForeachExpressionEntry(name, value, context, utilities)
-    : await parseEvaluatedExpressionEntry(name, value, context, utilities);
-}
-
-async function parseForeachExpressionEntry(
-  name: string,
-  value: unknown,
-  context: Context,
-  utilities: Utilities,
-) {
-  const parsedForeach = parseForeachAttribute(name, value);
-  const evaluatedItems = await applyUtility<Utility, Utilities, Context>(
-    parsedForeach.expression,
-    utilities,
-    context,
-  );
-  const foreachBinding = createForeachBinding(
-    evaluatedItems,
-    parsedForeach.alias,
-  );
-
-  return foreachBinding ? [name.slice(1), foreachBinding] : undefined;
-}
-
-async function parseEvaluatedExpressionEntry(
-  name: string,
-  value: unknown,
-  context: Context,
-  utilities: Utilities,
-) {
-  const parsedExpression = parseBoundAttribute(name, value);
-  const evaluatedValue = await applyUtility<Utility, Utilities, Context>(
-    parsedExpression,
-    utilities,
-    context,
-  );
-
-  return createEvaluatedAttribute(name, evaluatedValue);
-}
-
-export { parseExpressions };
