@@ -8,7 +8,7 @@ const colors = {
 };
 
 const config: Config = {
-  content: ["./site/**/*.{html,js}"],
+  content: { relative: true, files: ["./**/*.{html,js,ts}"] },
   theme: { extend: { colors } },
   plugins: [typography],
 };

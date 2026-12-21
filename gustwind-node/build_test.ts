@@ -690,6 +690,16 @@ test("config router can reuse tracked inputs before matching and replay shared r
     const missing = await build(true);
     assert.equal(missing.cacheHits, 1);
     assert.equal(missing.benchmark?.dataSourceResults.length, 1);
+    const pagePath = path.join(outputDirectory, "index.html");
+    const expected = await readFile(pagePath);
+    for (const damaged of [Buffer.alloc(0), Buffer.alloc(expected.length, 65)]) {
+      await writeFile(pagePath, damaged);
+      assert.equal((await build(true)).cacheHits, 1);
+      assert.deepEqual(await readFile(pagePath), expected);
+    }
+    await utimes(pagePath, 1, 1);
+    assert.equal((await build(true)).cacheHits, 2);
+    assert.equal((await stat(pagePath)).mtimeMs, 1000);
     assert.equal((await build()).routesBuilt, 2);
     const standard = await build();
     assert.equal(standard.cacheHits, 2);
@@ -829,7 +839,7 @@ export const plugin = {
       await readFile(path.join(outputDirectory, CACHE_MANIFEST_PATH), "utf8"),
     );
 
-    assert.equal(firstManifest.schemaVersion, 4);
+    assert.equal(firstManifest.schemaVersion, 5);
     assert.deepEqual(
       firstManifest.routes["/"].dependencyTasks.map(({ payload }: { payload: { path: string } }) =>
         payload.path
@@ -891,6 +901,12 @@ export const plugin = {
       /home/,
     );
     await readFile(path.join(secondOutputDirectory, CACHE_MANIFEST_PATH), "utf8");
+    const marker = path.join(outputDirectory, "markers/home.txt");
+    await writeFile(marker, "X");
+    const repair = await buildNode({ cwd, outputDirectory: secondOutputDirectory, pluginDefinitions,
+      cacheFrom: outputDirectory, routeConcurrency: 1 });
+    assert.equal(repair.cacheHits, 0); // Corrupt home marker and changed docs input.
+    assert.notEqual(await readFile(path.join(secondOutputDirectory, "markers/home.txt"), "utf8"), "X");
     await buildNode({ cwd, outputDirectory, pluginDefinitions, incremental: false });
     await assert.rejects(stat(archive), { code: "ENOENT" });
     await assert.rejects(stat(path.join(outputDirectory, CACHE_MANIFEST_PATH)), { code: "ENOENT" });
@@ -1222,7 +1238,7 @@ export const plugin = {
       await readFile(path.join(outputDirectory, CACHE_MANIFEST_PATH), "utf8"),
     );
 
-    assert.equal(firstManifest.schemaVersion, 4);
+    assert.equal(firstManifest.schemaVersion, 5);
     assert.deepEqual(
       firstManifest.routes["/docs/"].dependencyTasks.map(({ payload }: { payload: { path: string } }) =>
         payload.path

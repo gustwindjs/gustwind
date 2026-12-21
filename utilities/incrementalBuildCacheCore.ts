@@ -20,7 +20,7 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import type { BuildWorkerEvent, LoadApi, Route } from "../types.ts";
 
-const CACHE_SCHEMA_VERSION = 4;
+const CACHE_SCHEMA_VERSION = 5;
 const CACHE_MANIFEST_PATH = path.join(".gustwind", "build-cache.json");
 const CACHE_ARCHIVE_FORMAT = "tar+br";
 const CACHE_ARCHIVE_PATH = path.join(".gustwind", "build-cache.tar.br");
@@ -41,6 +41,7 @@ type DependencyTask = Extract<
 >;
 
 type IncrementalBuildRouteCacheEntry = {
+  outputMetadata: Record<string, { size: number; digest: string; stamp: string }>;
   noindex?: boolean;
   reads?: { collections: string[]; links: string[]; matches: string[] };
   dependencyTasks: DependencyTask[];
@@ -253,26 +254,40 @@ function isDependencyTask(task: BuildWorkerEvent): task is DependencyTask {
   return dependencyTaskTypes.has(task.type as DependencyTask["type"]);
 }
 
-async function outputsExist(
-  cacheSource: IncrementalBuildCacheSource,
-  outputPaths: string[],
-) {
-  try {
-    if (cacheSource.kind === "filesystem") {
-      await Promise.all(
-        outputPaths.map((outputPath) =>
-          stat(path.join(cacheSource.rootDirectory, outputPath)),
-        ),
-      );
-      return true;
-    }
+async function outputStamp(file: string, size: number) {
+  const info = await stat(file, { bigint: true });
+  if (!info.isFile() || info.size !== BigInt(size)) throw new Error(`Unexpected output size: ${file}`);
+  return `${info.dev}:${info.ino}:${info.mtimeNs}:${info.ctimeNs}`;
+}
 
-    // The remote cache manifest is the source of truth. Avoid a HEAD request
-    // for every output here because restore will GET the same paths next.
-    return true;
-  } catch {
-    return false;
+async function recordOutputMetadata(directory: string, outputs: Map<string, string | Uint8Array>) {
+  return Object.fromEntries(await Promise.all([...outputs].map(async ([name, data]) => {
+    const size = Buffer.byteLength(data);
+    const digest = createHash("sha256").update(data).digest("hex");
+    const stamp = await outputStamp(path.join(directory, name), size);
+    return [name, { size, digest, stamp }] as const;
+  })));
+}
+
+async function validateCachedOutputs(
+  directory: string,
+  entry: IncrementalBuildRouteCacheEntry,
+  source: IncrementalBuildCacheSource,
+) {
+  const local = shouldSkipCacheRestore(source, directory);
+  let updated: IncrementalBuildRouteCacheEntry["outputMetadata"] | undefined;
+  // Finish all reads before the caller clears a rejected route.
+  for (const name of entry.outputPaths) {
+    const file = path.join(directory, name);
+    const expected = entry.outputMetadata[name];
+    const stamp = await outputStamp(file, expected.size);
+    if (local && stamp === expected.stamp) continue;
+    const digest = createHash("sha256").update(await readFile(file)).digest("hex");
+    if (digest !== expected.digest) throw new Error(`Cached output changed: ${name}`);
+    updated ??= { ...entry.outputMetadata };
+    updated[name] = { ...expected, stamp };
   }
+  return updated ? { ...entry, outputMetadata: updated } : entry;
 }
 
 async function readIncrementalBuildCache(
@@ -304,7 +319,12 @@ async function readIncrementalBuildCache(
           );
     const cache = JSON.parse(manifest) as IncrementalBuildCache;
 
-    if (cache.schemaVersion !== CACHE_SCHEMA_VERSION) {
+    if (cache.schemaVersion !== CACHE_SCHEMA_VERSION ||
+      Object.values(cache.routes).some(({ outputPaths, outputMetadata }) =>
+        !outputPaths.length || outputPaths.some((name) =>
+          !isSafeRelativeOutputPath(name) || !Object.hasOwn(outputMetadata, name)
+        )
+      )) {
       return;
     }
 
@@ -411,7 +431,7 @@ async function writeIncrementalBuildCache(
   ) return;
 
   const archive = publishArchive
-    ? await writeIncrementalBuildCacheArchive(outputDirectory, getCachedOutputPaths(routes))
+    ? await writeIncrementalBuildCacheArchive(outputDirectory, getArchiveEntries(routes))
     : undefined;
   if (!publishArchive) {
     await rm(path.join(outputDirectory, CACHE_ARCHIVE_PATH), { force: true });
@@ -476,9 +496,9 @@ async function archiveMatches(outputDirectory: string, expected: string) {
 
 async function writeIncrementalBuildCacheArchive(
   outputDirectory: string,
-  outputPaths: string[],
+  entries: ArchiveEntry[],
 ): Promise<IncrementalBuildCacheArchive | undefined> {
-  if (!outputPaths.length) {
+  if (!entries.length) {
     return;
   }
 
@@ -492,7 +512,7 @@ async function writeIncrementalBuildCacheArchive(
   compressor.on("data", (chunk) => hash.update(chunk));
   try {
     await pipeline(
-      tarChunks(outputDirectory, outputPaths),
+      tarChunks(outputDirectory, entries),
       compressor,
       createWriteStream(temporary),
     );
@@ -508,12 +528,18 @@ async function writeIncrementalBuildCacheArchive(
   };
 }
 
-function getCachedOutputPaths(
+type ArchiveEntry = { name: string; size: number };
+
+function getArchiveEntries(
   routes: Record<string, IncrementalBuildRouteCacheEntry>,
-) {
-  return [
-    ...new Set(Object.values(routes).flatMap(({ outputPaths }) => outputPaths)),
-  ].sort();
+): ArchiveEntry[] {
+  const sizes = new Map<string, number>();
+  for (const { outputPaths, outputMetadata } of Object.values(routes)) {
+    for (const name of outputPaths) {
+      if (isSafeRelativeOutputPath(name)) sizes.set(name, outputMetadata[name].size);
+    }
+  }
+  return [...sizes.keys()].sort().map((name) => ({ name, size: sizes.get(name)! }));
 }
 
 function isSupportedCacheArchive(
@@ -534,17 +560,26 @@ function hashArchive(archive: Buffer) {
 
 async function* tarChunks(
   rootDirectory: string,
-  outputPaths: string[],
+  entries: ArchiveEntry[],
 ) {
-  for (const outputPath of outputPaths) {
-    if (!isSafeRelativeOutputPath(outputPath)) {
-      continue;
+  // Keep reads parallel and tar order deterministic. Large files get their
+  // own batch, so a group of images cannot all be buffered at once.
+  for (let start = 0; start < entries.length;) {
+    let end = start + 1;
+    let bytes = entries[start].size;
+    while (end < entries.length && end - start < 16 && bytes + entries[end].size <= 4 * 1024 ** 2) {
+      bytes += entries[end++].size;
     }
-
-    const data = await readFile(path.join(rootDirectory, outputPath));
-    yield createTarFileHeader(outputPath, data.length);
-    yield data;
-    yield createTarPadding(data.length);
+    const files = await Promise.all(entries.slice(start, end).map(async ({ name }) =>
+      readFile(path.join(rootDirectory, name))
+    ));
+    const chunks = files.flatMap((data, i) => [
+      createTarFileHeader(entries[start + i].name, data.length), data, createTarPadding(data.length),
+    ]);
+    // Amortize compressor calls for small pages without copying large files.
+    if (bytes <= 256 * 1024) yield Buffer.concat(chunks);
+    else yield* chunks;
+    start = end;
   }
 
   yield Buffer.alloc(TAR_BLOCK_SIZE * 2);
@@ -1037,7 +1072,8 @@ export {
   hashNormalizedDependencyTasks,
   hashRouteFingerprint,
   normalizeDependencyTasks,
-  outputsExist,
+  recordOutputMetadata,
+  validateCachedOutputs,
   readIncrementalBuildCache,
   removeDeletedRouteOutputs,
   restoreIncrementalBuildCacheArchive,

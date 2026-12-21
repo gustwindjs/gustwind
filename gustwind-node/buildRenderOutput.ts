@@ -45,6 +45,7 @@ async function writeRenderedPage({
   await writeFile(outputPath, output);
 
   return {
+    output,
     bytesWritten: Buffer.byteLength(output),
     outputPath: toRelativeOutputPath(outputDirectory, outputPath),
   };
@@ -74,6 +75,7 @@ async function writeDirectRenderedOutput({
   await writeFile(dir, output);
 
   return {
+    output,
     bytesWritten: Buffer.byteLength(output),
     outputPath: toRelativeOutputPath(outputDirectory, dir),
   };

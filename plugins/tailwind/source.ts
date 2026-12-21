@@ -7,11 +7,11 @@ function normalizeTailwindSource(source: string) {
   let hasTailwindImport = false;
 
   const withResolvedImports = source.replace(
-    /@import\s+["']tailwindcss["'];/g,
-    () => {
+    /@import\s+["']tailwindcss["'](\s+source\(none\))?;/g,
+    (_, source = "") => {
       hasTailwindImport = true;
 
-      return `@import "${tailwindStylesheetPath}";`;
+      return `@import "${tailwindStylesheetPath}"${source};`;
     },
   );
 

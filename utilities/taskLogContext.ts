@@ -1,7 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { BuildWorkerEvent, Tasks } from "../types.ts";
 
-const taskLogStorage = new AsyncLocalStorage<Tasks>();
+// Independently bundled plugins and the CLI must share the active task log.
+const storageKey = Symbol.for("gustwind.taskLog.v1");
+const shared = globalThis as typeof globalThis & { [storageKey]?: AsyncLocalStorage<Tasks> };
+const taskLogStorage = shared[storageKey] ??= new AsyncLocalStorage<Tasks>();
 
 async function runWithTaskLog<T>(fn: () => Promise<T>) {
   const tasks: Tasks = [];

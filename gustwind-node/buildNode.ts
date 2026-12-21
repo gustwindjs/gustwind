@@ -677,18 +677,6 @@ function getComponentDependencyTasks(
   );
 }
 
-function getTaskOutputPaths(tasks: Tasks) {
-  return tasks.flatMap((task) => {
-    switch (task.type) {
-      case "writeFile":
-      case "writeTextFile":
-        return [task.payload.file];
-      default:
-        return [];
-    }
-  });
-}
-
 function singleRouter(plugins: BuildPlugins) {
   const routers = plugins.filter(({ api }) => api.getAllRoutes || api.matchRoute);
   return routers.length === 1 ? routers[0] : undefined;
@@ -1010,10 +998,17 @@ async function buildRouteOutput({
         cwd,
       ),
   );
-  const outputPaths = getRouteOutputPaths(
-    writeResult.outputPath,
-    renderResult.tasks,
-  );
+  const outputs = new Map<string, string | Uint8Array>([[writeResult.outputPath, writeResult.output]]);
+  for (const task of renderResult.tasks) {
+    if (task.type !== "writeFile" && task.type !== "writeTextFile") continue;
+    const { outputDirectory: root, file, data } = task.payload;
+    if (root.endsWith(".html")) continue; // Skipped by executeWriteTask.
+    const relative = path.relative(outputDirectory, path.join(root, file));
+    if (relative !== writeResult.outputPath && relative !== CACHE_MANIFEST_PATH && relative !== ".." &&
+      !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) {
+      outputs.set(relative, data);
+    }
+  }
 
   const reads = tracker?.reads();
   await timeBuildPhase(benchmark, "cacheUpdate", () =>
@@ -1026,7 +1021,8 @@ async function buildRouteOutput({
       matchedRoute: tracker ? tracker.snapshot(cacheRoute, reads) : cacheRoute,
       reads,
       nextIncrementalCacheRoutes,
-      outputPaths,
+      outputDirectory,
+      outputs,
       url,
     })
   );
@@ -1059,12 +1055,6 @@ async function renderRoute({
     );
 
   return { renderDependencyTasks, renderResult };
-}
-
-function getRouteOutputPaths(outputPath: string, tasks: Tasks) {
-  return [outputPath]
-    .concat(getTaskOutputPaths(tasks))
-    .filter((outputPath) => outputPath !== CACHE_MANIFEST_PATH);
 }
 
 function recordRouteBenchmark({

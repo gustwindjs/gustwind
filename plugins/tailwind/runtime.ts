@@ -7,6 +7,7 @@ import {
   writePersistentAssetText,
 } from "../../utilities/persistentAssetCache.ts";
 import { createTailwindCacheKey } from "./content.ts";
+import { runWithTaskLog } from "../../utilities/taskLogContext.ts";
 
 type TailwindRuntimeOptions = {
   cacheContent?: boolean;
@@ -72,7 +73,9 @@ class TailwindRuntime {
       return this.#compiledCss;
     }
 
-    this.#compiledCss = await compileTailwindCss(this.#options);
+    // Compilation reads are covered by the stylesheet key and emitted CSS name.
+    // Avoid adding global page dependencies only on a cache miss.
+    this.#compiledCss = (await runWithTaskLog(() => compileTailwindCss(this.#options))).result;
 
     if (cacheKey) {
       await writePersistentAssetText(

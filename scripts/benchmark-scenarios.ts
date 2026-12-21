@@ -177,10 +177,17 @@ try {
   await fixture(1000);
   await measure("Large fresh", 1000, 1000);
   await measure("Large unchanged", 1000, 0);
+  await writeFile(path.join(cwd, "dist/page-99/index.html"), "");
+  await measure("Large repair", 1000, 1);
+  assert.match(await readFile(path.join(cwd, "dist/page-99/index.html"), "utf8"), /Updated/);
   const archive = path.join(cwd, "dist/.gustwind/build-cache.tar.br");
   await assert.rejects(stat(archive), { code: "ENOENT" });
   await measure("Large publish", 1000, 0, true, true);
   assert.ok((await stat(archive)).size > 0);
+  const original = await readFile(archive);
+  await rm(archive);
+  await measure("Large republish", 1000, 0, true, true);
+  assert.deepEqual(await readFile(archive), original);
   await collections();
   console.table(results);
   await mkdir(path.join(root, "reports"), { recursive: true });

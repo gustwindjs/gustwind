@@ -1,7 +1,8 @@
 import {
   clearCachedOutputs,
   hashRouteFingerprint,
-  outputsExist,
+  recordOutputMetadata,
+  validateCachedOutputs,
   restoreCachedOutputs,
 } from "../utilities/incrementalBuildCache.ts";
 import type { Route } from "../types.ts";
@@ -32,7 +33,8 @@ type UpdateRouteBuildCacheOptions = {
   incrementalCacheEnabled: boolean;
   matchedRoute: Route;
   nextIncrementalCacheRoutes: Record<string, IncrementalBuildRouteCacheEntry>;
-  outputPaths: string[];
+  outputDirectory: string;
+  outputs: Map<string, string | Uint8Array>;
   url: string;
 };
 
@@ -61,13 +63,8 @@ async function restoreRouteBuildFromCache({
   );
 
   if (
-    incrementalCacheSource &&
-    (await canRestoreCachedRoute({
-      incrementalCacheEnabled,
-      incrementalCacheSource,
-      previousRouteCache,
-      previousRouteFingerprint,
-    }))
+    incrementalCacheEnabled && incrementalCacheSource &&
+    previousRouteFingerprint === previousRouteCache.fingerprint
   ) {
     try {
       await restoreCachedOutputs(
@@ -75,42 +72,20 @@ async function restoreRouteBuildFromCache({
         outputDirectory,
         previousRouteCache.outputPaths,
       );
+      nextIncrementalCacheRoutes[url] = await validateCachedOutputs(
+        outputDirectory, previousRouteCache, incrementalCacheSource,
+      );
     } catch {
       await clearCachedOutputs(outputDirectory, previousRouteCache.outputPaths);
       return false;
     }
 
-    nextIncrementalCacheRoutes[url] = previousRouteCache;
     return true;
   }
 
   await clearCachedOutputs(outputDirectory, previousRouteCache.outputPaths);
 
   return false;
-}
-
-async function canRestoreCachedRoute({
-  incrementalCacheEnabled,
-  incrementalCacheSource,
-  previousRouteCache,
-  previousRouteFingerprint,
-}: {
-  incrementalCacheEnabled: boolean;
-  incrementalCacheSource: NonNullable<
-    RestoreRouteBuildFromCacheOptions["incrementalCacheSource"]
-  >;
-  previousRouteCache: IncrementalBuildRouteCacheEntry;
-  previousRouteFingerprint: string | null;
-}) {
-  if (!incrementalCacheEnabled || !incrementalCacheSource) {
-    return false;
-  }
-
-  if (previousRouteFingerprint !== previousRouteCache.fingerprint) {
-    return false;
-  }
-
-  return outputsExist(incrementalCacheSource, previousRouteCache.outputPaths);
 }
 
 async function updateRouteBuildCache({
@@ -122,7 +97,8 @@ async function updateRouteBuildCache({
   incrementalCacheEnabled,
   matchedRoute,
   nextIncrementalCacheRoutes,
-  outputPaths,
+  outputDirectory,
+  outputs,
   url,
 }: UpdateRouteBuildCacheOptions) {
   if (!incrementalCacheEnabled) {
@@ -142,7 +118,8 @@ async function updateRouteBuildCache({
       reads,
       dependencyTasks,
       fingerprint,
-      outputPaths,
+      outputPaths: [...outputs.keys()],
+      outputMetadata: await recordOutputMetadata(outputDirectory, outputs),
     };
   }
 }
