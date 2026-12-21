@@ -1,4 +1,8 @@
 import { buildNode } from "./build.ts";
+export {
+  createBuildCache,
+  type BuildCacheStorage,
+} from "../utilities/buildCache.ts";
 import {
   createCloudflareManifestSource,
   generateCloudflareManifest,

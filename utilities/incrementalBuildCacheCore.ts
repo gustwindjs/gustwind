@@ -1,5 +1,6 @@
 import * as path from "node:path";
 import { createHash } from "node:crypto";
+import { fingerprint } from "./buildCache.ts";
 import type { Dirent } from "node:fs";
 import { brotliCompress, brotliDecompress } from "node:zlib";
 import {
@@ -179,13 +180,9 @@ async function hashRouteFingerprint(
     return null;
   }
 
-  return createHash("sha256")
-    .update(globalFingerprint)
-    .update("\n")
-    .update(stableStringify(route))
-    .update("\n")
-    .update(dependencyFingerprint)
-    .digest("hex");
+  return fingerprint(
+    `${globalFingerprint}\n${stableStringify(route)}\n${dependencyFingerprint}`,
+  );
 }
 
 function normalizeDependencyTasks(

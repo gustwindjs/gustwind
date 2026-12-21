@@ -6,6 +6,28 @@ To test the CLI locally, use `node ./gustwind-node/cli.ts` with the appropriate 
 
 Generated HTML validation is available through `gustwind-node --validate --input ./build`, and `gustwind-node --build --validate` validates build output directly. The project-level shortcuts are `npm run validate:html` and `npm run build:node:check`.
 
+## Incremental transforms outside the route builder
+
+Import `createBuildCache` from `gustwind` for transforms with
+JSON-safe results. Pass a trusted storage adapter with async `read()` returning
+the previous snapshot string or `undefined`, and `write(snapshot)` replacing it
+atomically. The adapter owns integrity checks, size limits and error handling.
+Use a distinct storage key for each result type and format version.
+
+```ts
+const cache = await createBuildCache<string>(storage);
+for (const page of pages) {
+  page.html = cache.compute([rendererVersion, page.source], () => render(page.source));
+}
+const { hits, misses } = await cache.finish();
+```
+
+Use `await cache.computeAsync(inputs, async () => ...)` for asynchronous work.
+Include every dependency in the ordered string inputs or storage key.
+Call `finish()` once after all transforms succeed. It drops unused entries and
+skips writing an unchanged snapshot. Concurrent builds may replace one another's
+snapshots; a missing fingerprint simply recomputes the value.
+
 ## Markdown transforms
 
 The default site Markdown transform uses `satteri` through `site/transforms/markdownSatteri.ts` for build-time use only. It depends on Satteri's native/WASI packaging, so do not use it in Cloudflare Worker request-time rendering unless that package gains a Worker-compatible runtime path. The previous `marked` transform remains available at `site/transforms/markdown.ts` for runtime-safe fallback work.
