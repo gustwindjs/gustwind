@@ -19,6 +19,7 @@ type ParseTagState = {
   capturedTags: (string | Element)[];
   content: string;
   depth: number;
+  nesting: number;
 };
 type IdleTokenHandler = (
   parseState: ParseTagState,
@@ -43,7 +44,7 @@ const idleTokenHandlers: Record<string, IdleTokenHandler> = {
   "/": parseIdleSlash,
   ">": handleIdleTagEnd,
 };
-const TAG_TYPE_END_CHARACTERS = new Set([" ", "/", ">"]);
+const TAG_TYPE_END_CHARACTERS = new Set([" ", "\t", "\r", "\n", "\f", "/", ">"]);
 
 const cachedParseTag = cacheParser(
   (input) => parseTag(characterGenerator(input)),
@@ -54,13 +55,16 @@ const cachedParseTag = cacheParser(
 function parseTag(
   getCharacter: CharacterGenerator,
   isChild?: boolean,
+  nesting = 0,
 ): (Element | string)[] {
+  if (nesting >= 128) throw new SyntaxError("HTMLisp element nesting exceeds 128");
   const parseState: ParseTagState = {
     state: STATES.IDLE,
     currentTag: null,
     capturedTags: [],
     content: "",
     depth: 0,
+    nesting,
   };
 
   // A state may rewind one character between transitions. Scale the guard
@@ -111,6 +115,8 @@ function parseIdle(
     return true;
   }
 
+  if (c === "<" && skipComment(getCharacter)) return false;
+
   const handler = idleTokenHandlers[c];
 
   return handler
@@ -127,7 +133,24 @@ function handleIdleTagOpening(
   return false;
 }
 
-function handleIdleTagEnd(parseState: ParseTagState) {
+function skipComment(cursor: CharacterGenerator) {
+  const start = cursor.getIndex();
+  if (!cursor.source.startsWith("!--", start)) return false;
+  const end = cursor.source.indexOf("-->", start + 3);
+  cursor.setIndex(end < 0 ? cursor.source.length : end + 3);
+  return true;
+}
+
+function handleIdleTagEnd(parseState: ParseTagState, cursor: CharacterGenerator) {
+  const type = parseState.currentTag?.type;
+  if (type === "script" || type === "style") {
+    const start = cursor.getIndex();
+    const end = cursor.source.indexOf(`</${type}>`, start);
+    if (end >= 0) {
+      parseState.content = cursor.source.slice(start, end);
+      cursor.setIndex(end);
+    }
+  }
   parseState.state = isChildlessTag(parseState.currentTag)
     ? STATES.IDLE
     : STATES.PARSE_CHILDREN;
@@ -238,6 +261,7 @@ function parseChildren(
   const c = getCharacter.next();
 
   if (c === "<") {
+    if (skipComment(getCharacter)) return false;
     return parseChildOpening(parseState, getCharacter);
   }
 
@@ -315,7 +339,7 @@ function parseNestedChild(
   getCharacter.previous();
 
   if (parseState.currentTag) {
-    for (const child of parseTag(getCharacter, true)) {
+    for (const child of parseTag(getCharacter, true, parseState.nesting + 1)) {
       parseState.currentTag.children.push(child);
     }
   }

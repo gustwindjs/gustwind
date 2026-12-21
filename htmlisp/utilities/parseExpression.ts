@@ -50,6 +50,7 @@ function startNestedExpression(state: ParseState, character: string) {
   state.parent?.parameters?.push(template);
   state.parent = template;
   state.parents.push(template);
+  if (state.parents.length > 128) throw new SyntaxError("HTMLisp call nesting exceeds 128");
   state.parameterIndex = 0;
   state.level++;
 

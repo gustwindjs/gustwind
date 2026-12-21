@@ -3,6 +3,12 @@ import test from "node:test";
 import { parseAttributes } from "./parseAttributes.ts";
 import { characterGenerator } from "../characterGenerator.ts";
 
+test("a bare attribute at EOF consumes the last character exactly once", () => {
+  const cursor = characterGenerator("disabled");
+  assert.deepEqual(parseAttributes(cursor), { disabled: true });
+  assert.equal(cursor.getIndex(), 8);
+});
+
 test(`attributes with "`, () => {
   assert.deepEqual(
     parseAttributes(characterGenerator(`href="test" title="bar"`)),

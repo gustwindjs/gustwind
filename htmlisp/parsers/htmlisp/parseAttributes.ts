@@ -6,9 +6,11 @@ function parseAttributes(getCharacter: CharacterGenerator) {
   const attributes: Attributes = {};
 
   while (true) {
+    const start = getCharacter.getIndex();
     const [k, v] = parseAttribute(getCharacter);
 
     if (k) {
+      if (getCharacter.getIndex() <= start) throw new SyntaxError("Attribute parser stalled");
       attributes[k] = v;
     } else {
       break;

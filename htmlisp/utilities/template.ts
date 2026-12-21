@@ -83,11 +83,19 @@ export function validateBindings(tag: Element) {
     if (!name.startsWith("&") || typeof value !== "string") continue;
     let depth = 0;
     let quoted = false;
-    for (const c of value) {
+    for (let i = 0; i < value.length; i++) {
+      const c = value[i];
       if (c === "'") quoted = !quoted;
       if (quoted) continue;
       if (c === "(") depth++;
       if (c === ")" && --depth < 0) break;
+      if (c === ")" && !depth) {
+        const tail = value.slice(i + 1).trim();
+        if (tail && !tail.startsWith(")") &&
+          !(name === "&foreach" && /^as\s+[A-Za-z_$][\w$]*$/.test(tail))) {
+          throw new SyntaxError(`Trailing expression (${name} on <${tag.type}> at ${location(template, name)})`);
+        }
+      }
     }
     if (depth || quoted) {
       const problem = quoted ? "Unclosed quote" : depth > 0 ? "Unclosed call" : "Unexpected )";

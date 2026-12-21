@@ -22,8 +22,8 @@ type AttributeStateParser = (
   parseState: ParseAttributeState,
   getCharacter: CharacterGenerator,
 ) => boolean;
-const LIMIT = 100000;
-const ATTRIBUTE_NAME_END_CHARACTERS = new Set(["/", "<", ">", "=", "?", " "]);
+const SPACE = new Set([" ", "\t", "\r", "\n", "\f"]);
+const ATTRIBUTE_NAME_END_CHARACTERS = new Set(["/", "<", ">", "=", "?", ...SPACE]);
 const attributeStateParsers: Record<State, AttributeStateParser> = {
   [STATES.FIND_ATTRIBUTE_NAME]: findAttributeNameState,
   [STATES.FIND_EQUALS]: findEquals,
@@ -40,7 +40,7 @@ function parseAttribute(
     attributeValue: true,
   };
 
-  for (let i = 0; i < LIMIT; i++) {
+  for (let i = 0; i < getCharacter.source.length + 4; i++) {
     if (parseAttributeState(parseState, getCharacter)) {
       break;
     }
@@ -77,10 +77,10 @@ function findAttributeName(
   parseState: ParseAttributeState,
   getCharacter: CharacterGenerator,
 ) {
-  const c = getCharacter.next();
-
-  if (c !== " " && c !== "\n") {
-    getCharacter.previous();
+  const c = getCharacter.get();
+  if (c && SPACE.has(c)) {
+    getCharacter.next();
+  } else {
     parseState.state = STATES.PARSE_ATTRIBUTE_NAME;
   }
 }
@@ -106,7 +106,7 @@ function findEquals(
 ) {
   const c = getCharacter.get();
 
-  if (c === " ") {
+  if (c && SPACE.has(c)) {
     getCharacter.next();
 
     return false;
@@ -114,6 +114,7 @@ function findEquals(
 
   if (c === "=") {
     getCharacter.next();
+    while (SPACE.has(getCharacter.get() ?? "")) getCharacter.next();
     parseState.state = STATES.PARSE_ATTRIBUTE_VALUE;
 
     return false;
@@ -123,34 +124,12 @@ function findEquals(
 }
 
 function parseAttributeName(getCharacter: CharacterGenerator) {
-  let attributeName = "";
-  let c = getCharacter.get();
-
-  if (isAttributeNameEnd(c)) {
-    return attributeName;
+  const start = getCharacter.getIndex();
+  let c;
+  while ((c = getCharacter.get()) !== null && !ATTRIBUTE_NAME_END_CHARACTERS.has(c)) {
+    getCharacter.next();
   }
-
-  while (c) {
-    c = getCharacter.next();
-
-    if (isAttributeNameEnd(c)) {
-      getCharacter.previous();
-
-      return attributeName;
-    }
-
-    attributeName += getAttributeNameCharacter(c);
-  }
-
-  return attributeName;
-}
-
-function isAttributeNameEnd(c: string | null) {
-  return c === null || ATTRIBUTE_NAME_END_CHARACTERS.has(c);
-}
-
-function getAttributeNameCharacter(c: string | null) {
-  return c === "\n" || c === null ? "" : c;
+  return getCharacter.source.slice(start, getCharacter.getIndex());
 }
 
 function parseAttributeValue(getCharacter: CharacterGenerator) {
@@ -203,7 +182,7 @@ function isSingleQuoteDelimiter(parseState: AttributeValueState, c: string) {
 }
 
 function isBacktickQuoteDelimiter(parseState: AttributeValueState, c: string) {
-  return c === "`" && !parseState.doubleQuotesFound;
+  return c === "`" && !parseState.doubleQuotesFound && !parseState.singleQuotesFound;
 }
 
 function parseQuote(
