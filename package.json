@@ -20,6 +20,7 @@
     "build:npm:gustwind": "node ./scripts/build-npm-package.mjs gustwind",
     "build:npm:htmlisp": "node ./scripts/build-npm-package.mjs htmlisp",
     "release:local": "node ./scripts/release-local.mjs",
+    "benchmark:htmlisp": "node --expose-gc ./scripts/benchmark-htmlisp.mjs",
     "benchmark:markdown": "node ./scripts/benchmark-markdown-transforms.ts",
     "benchmark:scenarios": "node ./scripts/benchmark-scenarios.ts",
     "benchmark:budgets": "node ./scripts/benchmark-budgets.mjs",

@@ -1,5 +1,5 @@
 import { parseAttributes } from "./parseAttributes.ts";
-import { getMemo } from "../../../utilities/getMemo.ts";
+import { cacheParser } from "../../utilities/parseCache.ts";
 import { characterGenerator } from "../characterGenerator.ts";
 import type { CharacterGenerator } from "../types.ts";
 import type { Element } from "../../types.ts";
@@ -45,10 +45,11 @@ const idleTokenHandlers: Record<string, IdleTokenHandler> = {
 };
 const TAG_TYPE_END_CHARACTERS = new Set([" ", "/", ">"]);
 
-const memo = getMemo<CharacterGenerator, (Element | string)[]>(new Map());
-function cachedParseTag(input: string) {
-  return memo(parseTag, characterGenerator(input));
-}
+const cachedParseTag = cacheParser(
+  (input) => parseTag(characterGenerator(input)),
+  512,
+  1024 * 1024,
+);
 
 function parseTag(
   getCharacter: CharacterGenerator,
@@ -306,9 +307,9 @@ function parseNestedChild(
   getCharacter.previous();
 
   if (parseState.currentTag) {
-    parseState.currentTag.children = parseState.currentTag.children.concat(
-      parseTag(getCharacter, true),
-    );
+    for (const child of parseTag(getCharacter, true)) {
+      parseState.currentTag.children.push(child);
+    }
   }
 }
 

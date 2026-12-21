@@ -1,4 +1,4 @@
-import { getMemo } from "../../utilities/getMemo.ts";
+import { cacheParser } from "./parseCache.ts";
 import type { Utility } from "../../types.ts";
 
 type ParseState = {
@@ -11,14 +11,9 @@ type ParseState = {
   level: number;
 };
 
-const memo = getMemo(new Map());
-function cachedParseExpression(input: string) {
-  return memo(parseExpression, input);
-}
+const cachedParseExpression = cacheParser(parseExpression, 2048, 256 * 1024);
 
 function parseExpression(s: string) {
-  // TODO: Test \n case
-  const characters = s.replaceAll("\n", "").split("");
   const state: ParseState = {
     ret: undefined,
     parents: [],
@@ -29,17 +24,16 @@ function parseExpression(s: string) {
     level: 0,
   };
 
-  characters.forEach((character) => {
-    if (startNestedExpression(state, character)) {
-      return;
-    }
+  for (let i = 0; i < s.length; i++) {
+    const character = s[i];
+    if (character === "\n" || startNestedExpression(state, character)) continue;
 
     const captureSegment = consumeCharacter(state, character);
 
     if (captureSegment) {
       captureSegmentValue(state, s);
     }
-  });
+  }
 
   return state.ret;
 }
