@@ -68,8 +68,7 @@ keep their dependency pinned at 0.180.0 and use distinct names for copy
 registrations so they can build before `targets` ships. We tested the same
 branch sources with 0.180.0 and an unpublished `1.0.0-rc.1` package built
 from Gustwind `080d7855`. Both passed hosted checks and merged on 2026-12-21
-with maintainer approval. These are compatibility changes; neither production
-site has upgraded its dependency to 1.0.
+with maintainer approval. Both sites retained 0.180.0 for that trial.
 
 - [Jster #25](https://github.com/jsterlibs/website-v2/pull/25), `3e108fe`
   on `7ec973a`, merged as `64a7d9f`: both versions produced the same 364 HTML paths. All 59
@@ -82,3 +81,42 @@ site has upgraded its dependency to 1.0.
   labels. Both builds had six `&amp;lt;` occurrences and passed metadata
   checks on 455 pages with 450 canonical sitemap entries. All 84 unit tests
   passed with the pinned release.
+
+## Published candidate comparison (2026-12-21)
+
+On Node 26.15.1, build both sites with `npm run build` in empty output
+directories using the same local content and book manuscripts. Compare
+`0.180.0` against the published `1.0.0-rc.1` with the site changes below.
+Compare paths and bytes first, then parse and serialize each HTML file with
+parse5, removing only the build timestamp meta tag and normalizing the
+hashed Tailwind stylesheet name. Also run a second candidate build.
+
+- [Jster #26](https://github.com/jsterlibs/website-v2/pull/26), `64a7d9f` →
+  `53f890b`: all 364 parsed pages matched. Removing manual SVG escaping
+  restored literal ampersands on two social cards. All 363 PNGs matched
+  byte for byte. The Atom feed matched after removing its update timestamp.
+  Internal links and 14 local Worker tests passed.
+- [SurviveJS #23](https://github.com/survivejs/website-v3/pull/23), `677b6d7` →
+  `37c6f82`: all 456 parsed pages matched, including the verification file.
+  Four feeds and the sitemap matched byte for byte. All 84 tests passed;
+  metadata checks covered 455 pages and 450 canonical entries. File-backed
+  plugin definitions allow a second build to reuse the local manifest.
+  Pass Markdown URLs as data, mark generated XML and formatted labels as
+  trusted, and avoid pre-encoding lazy-load attributes and text entities.
+  The original Node 24.11.0 pin failed installation; use Node 24.24.0.
+
+Local Chromium screenshots at 390×900 and 1280×900 used local assets with
+external resources and application scripts blocked. Jster matched in all
+eight samples. SurviveJS differed in seven of ten samples (at most 1.91%
+of pixels per screenshot). Tailwind changed from 4.3.2 to 4.3.5. Pagefind
+changed from 1.5.2 to 1.6.0; `webpack`, `react` and `maintenance` returned
+198, 281 and 64 results respectively on both builds, with different first
+results. The maintainer accepted the search ranking changes.
+
+Replacing only the candidate stylesheet with the baseline stylesheet made
+all seven differing screenshots pixel-identical. The generated `text-lg`
+line height changed from `1.55556` to `calc(1.75 / 1.125)`. Chromium showed
+28.0001px versus 28px on the research page. The desktop 404 footer changed
+from 405.875px to 406px tall. On the React introduction page, code block
+margins changed from 24.0001px to 24px. These measurements isolate the
+sampled differences to CSS; coverage is limited to the tested viewports.

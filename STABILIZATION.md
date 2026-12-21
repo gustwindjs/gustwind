@@ -132,8 +132,15 @@ or link to it. Product decisions below are proposals until agreed.
   The downloaded npm tarball has the same SHA-512. npm resolves `next` to
   `1.0.0-rc.1` and `latest` to `0.182.0`. The Sigstore certificate identifies
   `release.yml` on `main` and contains the release commit.
-- Real use: record the first date, sites, installed versions, runtime versions,
-  regressions and fixes. Start a new window for any stable contract change.
+- Real use began 2026-12-21 with `gustwind@1.0.0-rc.1` in the Jster and
+  SurviveJS site builds (local Node 26.15.1). [Jster #26](https://github.com/jsterlibs/website-v2/pull/26)
+  merged as `4f2ec32` and [SurviveJS #23](https://github.com/survivejs/website-v3/pull/23)
+  as `190d7ef` after hosted checks passed. See the [candidate comparison](MIGRATIONS.md#published-candidate-comparison-2026-12-21)
+  for escaping and rebuild fixes. All 820 normalized HTML documents matched.
+  The maintainer accepted search ranking changes. SurviveJS screenshot
+  differences were isolated to CSS. The four-week window runs to 2027-01-18
+  unless the maintainer accepts the visual differences and waives it.
+  Restart the window for any stable contract change.
 - Stable release: pending four weeks of real use, passing CI and site checks,
   no critical correctness or data-loss issues, and maintainer sign-off on
   [Node support, compatibility and deprecation commitments](PUBLIC_API.md).
