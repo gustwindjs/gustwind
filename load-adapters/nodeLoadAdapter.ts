@@ -3,7 +3,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { LoadApi, PluginParameters, Tasks } from "../types.ts";
+import type { LoadApi, PluginParameters, WorkerTasks as Tasks } from "../types.ts";
 import { getEsbuild, stopEsbuild } from "../utilities/esbuild.ts";
 import { localOnlyModules, readModuleSource } from "../utilities/moduleSource.ts";
 import { memoizeWithTaskLog, recordTask } from "../utilities/taskLogContext.ts";

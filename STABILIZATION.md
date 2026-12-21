@@ -114,6 +114,20 @@ or link to it. Product decisions below are proposals until agreed.
   Restart the compatibility window if the stable API changes. Require green
   release checks and no unresolved critical correctness or data-loss issues.
   Record the final go/no-go decision and maintenance commitments.
+  `gustwind@1.0.0-rc.1` is prepared for dry runs. The [frozen API](PUBLIC_API.md)
+  and [migration guide](MIGRATIONS.md) cover the public task types and removed
+  internal exports. Standalone HTMLisp remains independent. The four-week
+  observation window starts with real candidate use after publication.
+
+### Candidate record
+
+- Publication: pending explicit authorization. Record the npm integrity and
+  provenance, `next` tag, release commit and GitHub release URL here.
+- Real use: record the first date, sites, installed versions, runtime versions,
+  regressions and fixes. Start a new window for any stable contract change.
+- Stable release: pending four weeks of real use, passing CI and site checks,
+  no critical correctness or data-loss issues, and maintainer sign-off on
+  [Node support, compatibility and deprecation commitments](PUBLIC_API.md).
 
 New rendering engines, hydration, distributed builds and additional platforms
 can be evaluated independently of these release criteria.

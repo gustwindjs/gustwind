@@ -1,6 +1,6 @@
 import * as path from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
-import type { Tasks } from "../types.ts";
+import type { WorkerTasks as Tasks } from "../types.ts";
 import type { createBuildBenchmark } from "../utilities/buildBenchmark.ts";
 import { stripVoidElementClosers } from "../utilities/stripVoidElementClosers.ts";
 import { toRelativeOutputPath } from "../utilities/incrementalBuildCache.ts";

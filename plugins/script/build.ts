@@ -1,7 +1,7 @@
 import { hashDependencyTasks, packageDependencyTasks } from "../../utilities/incrementalBuildCache.ts";
 import * as path from "node:path";
 import { compileTypeScript } from "../../utilities/compileTypeScript.ts";
-import type { BuildWorkerEvent, Mode } from "../../types.ts";
+import type { Mode, Tasks } from "../../types.ts";
 import {
   buildClientAssets,
   createPersistentAssetCacheKey,
@@ -93,7 +93,7 @@ async function buildProductionScripts({
   outputDirectory: string;
   scripts: { name: string; path: string; externals?: string[] }[];
   setBuiltEntryAssets(builtEntryAssets: ScriptEntryAssets): void;
-}): Promise<BuildWorkerEvent[]> {
+}): Promise<Tasks> {
   const localScripts = scripts.filter(
     ({ path: scriptPath }) => !isRemotePath(scriptPath),
   );
@@ -176,7 +176,7 @@ function writeRemoteScripts(
 function createScriptManifestTasks(
   builtEntryAssets: ScriptEntryAssets,
   outputDirectory: string,
-): BuildWorkerEvent[] {
+): Tasks {
   if (Object.keys(builtEntryAssets).length === 0) {
     return [];
   }
@@ -203,7 +203,7 @@ async function writeScript({
   externals?: string[];
   mode: Mode;
   outputDirectory: string;
-}): Promise<BuildWorkerEvent> {
+}): Promise<Tasks[number]> {
   const data = isRemotePath(scriptPath)
     ? await fetch(scriptPath).then((res) => res.text())
     : await compileTypeScript(scriptPath, mode, externals);

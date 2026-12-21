@@ -40,7 +40,7 @@ import type {
   MatchRoute,
   PluginOptions,
   Route,
-  Tasks,
+  WorkerTasks,
 } from "../types.ts";
 import type { BuildBenchmark } from "../utilities/buildBenchmark.ts";
 import type { ComponentDependencyGraph } from "../utilities/componentDependencyGraph.ts";
@@ -86,7 +86,7 @@ type RendererDependencyInfo = {
   componentGraph: ComponentDependencyGraph;
   globalDependencyTasks: DependencyTask[];
 };
-type BuildTask = Extract<Tasks[number], { type: "build" }>;
+type BuildTask = Extract<WorkerTasks[number], { type: "build" }>;
 type BuildPlugins = Awaited<ReturnType<typeof importPlugins>>["plugins"];
 type BuildNodeOptions = {
   clean?: boolean;
@@ -175,7 +175,7 @@ type BuildRouteOutputOptions = {
   dir: string;
   globalFingerprint: string | null;
   incrementalCacheEnabled: boolean;
-  matchDependencyTasks: Tasks;
+  matchDependencyTasks: WorkerTasks;
   matchedRoute: Route;
   nextIncrementalCacheRoutes: Record<string, IncrementalBuildRouteCacheEntry>;
   outputDirectory: string;
@@ -734,9 +734,9 @@ function getGlobalDependencyTasks({
   routerTasks,
 }: {
   plugins: Awaited<ReturnType<typeof importPlugins>>["plugins"];
-  prepareTasks: Tasks;
+  prepareTasks: WorkerTasks;
   rendererDependencyInfo?: RendererDependencyInfo;
-  routerTasks: Tasks;
+  routerTasks: WorkerTasks;
 }) {
   return prepareTasks
     .concat(routerTasks)

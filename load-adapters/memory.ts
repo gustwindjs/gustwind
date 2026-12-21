@@ -1,4 +1,4 @@
-import type { LoadApi, PluginParameters, Tasks } from "../types.ts";
+import type { LoadApi, PluginParameters, WorkerTasks as Tasks } from "../types.ts";
 
 function initLoadApi(_tasks: Tasks): LoadApi {
   return {

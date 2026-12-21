@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { deserialize, serialize } from "node:v8";
-import type { Tasks } from "../types.ts";
+import type { WorkerTasks as Tasks } from "../types.ts";
 import { recordTask } from "../utilities/taskLogContext.ts";
 
 type Entry = { stamp: string; digest: string; value: unknown };

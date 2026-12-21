@@ -31,6 +31,16 @@ and local manuscripts. No production service or external checkout was changed.
    `&children="(raw (get context document.content))"`. Keep plain text as
    text. Avoid pre-encoding attribute data. Check page titles, inline scripts,
    search and metadata in a browser even if the build succeeds.
+4. Check plugin dependency declarations and hook ownership. Move ordering-only
+   dependencies to `optionalDependencies`. Assign one provider per render hook
+   and remove duplicate route matches. Broadcast replies follow configuration
+   order and include falsy values other than `undefined`. See the
+   [plugin guide](DEV.md#writing-a-plugin) for task ordering and cleanup.
+5. Return only `writeFile`, `writeTextFile` and `copyFiles` tasks. Use `load`
+   for reads. The internal `deserializeRoutes` and `buildSitemapXml` helpers
+   are no longer exported. For JSON route data, set `emitAllRoutes: true`
+   and parse `routes.json` with `JSON.parse`. Configure `plugins/sitemap` to
+   write the sitemap during the build.
 
 ## Results
 

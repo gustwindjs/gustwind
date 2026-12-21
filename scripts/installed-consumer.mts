@@ -1,6 +1,6 @@
 import {
   buildNode, initNodeRender, createCloudflareManifestSource, generateCloudflareManifest,
-  type MessageResult, type Plugin, type PluginOptions,
+  type MessageResult, type Plugin, type PluginOptions, type Tasks,
 } from "gustwind";
 import { plugin as router, type Options as RouterOptions } from "gustwind/routers/edge-router";
 import { createCloudflareWorker, initRender } from "gustwind/workers/cloudflare";
@@ -13,6 +13,11 @@ declare module "gustwind" {
 }
 
 const options = { routes: { "/": { layout: "Home" } } } satisfies RouterOptions;
+const publicTasks: Record<Tasks[number]["type"], boolean> = {
+  writeFile: true, writeTextFile: true, copyFiles: true,
+};
+// @ts-expect-error Worker initialization is not a plugin return task.
+const internalTask: Tasks[number]["type"] = "init";
 // @ts-expect-error The router requires a route map.
 const badOptions: RouterOptions = { routes: false };
 const titles: Plugin = {

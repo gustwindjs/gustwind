@@ -1,8 +1,8 @@
 # Gustwind 1.x compatibility policy
 
-This inventory records the agreed scope for 1.0, based on the package builds
-at `a825b031`. Gustwind is still at 0.x. The guarantees take effect at 1.0;
-the gaps below must be addressed before the release candidate.
+This is the frozen surface for `gustwind@1.0.0-rc.1`. Changes to stable
+contracts during the candidate cycle restart the four-week observation
+window. The 1.x compatibility guarantees take effect at 1.0.0.
 
 ## What upgrades should preserve
 
@@ -83,7 +83,7 @@ internal tooling; they are outside the installed `gustwind` CLI.
 - `createBuildCache`, `BuildCacheStorage`, `read`, `write`, `compute`,
   `computeAsync`, `finish`. The serialized snapshot is opaque.
 
-**Internal:** `setupTimingsMs`, `BuildDiagnostics`, `BuildWorkerEvent`,
+**Internal:** `setupTimingsMs`, `BuildDiagnostics`, `BuildWorkerEvent`, `WorkerTasks`,
 `BuildWorkerMessageTypes`, `LoadedPlugin`, `Category`, `ParentCategory`,
 worker messages, cache files, file indexes and dependency logs. A plugin
 can return the documented tasks below without depending on the worker protocol.
@@ -108,8 +108,7 @@ can return the documented tasks below without depending on the worker protocol.
 - Hooks: `initPluginContext`, `prepareBuild`, `getAllRoutes`, `matchRoute`,
   `prepareContext`, `beforeEachRender`, `renderLayout`, `renderComponent`,
   `renderComponentSync`, `afterEachRender`, `finishBuild`, `afterWrite` (Node
-  builds), `cleanUp`. This list does not specify execution order. S06 must
-  define ordering, conflict handling and failure behavior before the freeze.
+  builds), `cleanUp`. See [execution order and cleanup](DEV.md#writing-a-plugin).
 - `LoadApi`: `dir`, `json`, `module`, `textFile`, `textFileSync`. `Tasks`:
   `writeFile`, `writeTextFile`, `copyFiles`. `MatchRoute` as a callable,
   `Render`, `RenderSync`, `RenderRaw`, `RawHtml`, `Context`, `Props`,
@@ -123,7 +122,8 @@ can return the documented tasks below without depending on the worker protocol.
 **Experimental:** `LoadApi.memoize`, `LoadApi.indexFile`,
 `MatchRoute.exists`, `assetFingerprint`,
 `canReuseBeforeMatch`, `usesExpandedRoutes`, `routeExists`, `routeOutputs`.
-The remaining read and worker tasks are internal.
+Read and worker events can appear in the `onTasksRegistered` trace.
+Their structure is internal. Return only `Tasks` from plugin hooks.
 
 ### Packaged plugins and routers
 
@@ -147,9 +147,8 @@ applies to the import and listed options unless a narrower exception follows.
 | `plugins/htmlisp-edge-renderer` | Stable | `components`, `componentUtilities`, `globalUtilities` |
 
 The documented edge deployment uses the stable `plugins/script` exports `SCRIPT_ASSETS_MANIFEST_PATH`,
-`ScriptEntryAsset` and `ScriptEntryAssets`. Treat `deserializeRoutes` on
-`routers/config-router` and `buildSitemapXml` on `plugins/sitemap` as internal
-pending a review of external usage.
+`ScriptEntryAsset` and `ScriptEntryAssets`. The internal `deserializeRoutes`
+and `buildSitemapXml` helpers are excluded from the packaged entry points.
 
 ## HTMLisp
 
@@ -174,15 +173,9 @@ the explicit compatibility override.
 - **Internal:** raw value representation, `_onRenderStart`, `_onRenderEnd`
   and parser implementation details.
 
-## Gaps to close before promising compatibility
+## Verification
 
-1. **S05:** verify the installed packages across the CI matrix. `npm run
-   test:installed` checks the runtime export baseline and compiles a strict
-   consumer. The two internal router and sitemap helpers exist at runtime
-   only. Decide whether to remove them or document and type them.
-2. **Plugin authors:** use the [plugin guide](DEV.md#writing-a-plugin)
-   and limit returned tasks to the public variants listed above. The current
-   `Tasks` declaration still includes internal worker events.
-3. **S07–S12:** test HTMLisp behavior, output equivalence and development
-   recovery. Label experimental examples and publish the approved contract
-   with the guides before the first candidate.
+`npm run test:installed` checks [runtime exports](scripts/package-exports.json)
+and compiles a strict consumer against packed declarations. The [stabilization
+checklist](STABILIZATION.md) tracks platform tests, output equivalence and real
+site migrations. See the [migration guide](MIGRATIONS.md) before upgrading.

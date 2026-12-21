@@ -37,8 +37,6 @@ try {
   assert.deepEqual(paths.sort(), Object.keys(baseline).sort());
   const checks = paths.map((key) => {
     const exports = baseline[key].split(" ");
-    // Two internal helpers are currently visible only at runtime (see PUBLIC_API.md).
-    const declared = exports.filter((name) => !["deserializeRoutes", "buildSitemapXml"].includes(name));
     const options = exports.includes("plugin")
       ? `type Options = import("${key}").Options;
          const check = (options: Options): Parameters<typeof api.plugin.init>[0]["options"] => options;`
@@ -47,7 +45,7 @@ try {
       const api = await import("${key}");
       ${options}
       if (Object.keys(api).join(" ") !== "${exports.join(" ")}") throw Error("${key} exports");
-      void [${declared.map((name) => `api.${name}`).join(", ")}];
+      void [${exports.map((name) => `api.${name}`).join(", ")}];
     }`;
   });
   const fixture = await readFile(new URL("./installed-consumer.mts", import.meta.url), "utf8");

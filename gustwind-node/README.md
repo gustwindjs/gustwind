@@ -1,7 +1,8 @@
 # Gustwind for Node.js
 
 Gustwind supports static builds, server rendering and edge deployment.
-These APIs are targeted for stability in 1.0.
+See the [1.0 migration guide](https://github.com/gustwindjs/gustwind/blob/main/MIGRATIONS.md)
+before upgrading from 0.x.
 
 The Node path now includes:
 

@@ -31,7 +31,7 @@ const gustwindEntries = [
     exportPath: "./plugins/copy",
   },
   {
-    in: "./routers/config-router/mod.ts",
+    in: "./routers/config-router/public.ts",
     out: "routers/config-router/mod",
     exportPaths: ["./routers/config-router"],
   },
@@ -62,7 +62,7 @@ const gustwindEntries = [
     exportPath: "./plugins/script",
   },
   {
-    in: "./plugins/sitemap/mod.ts",
+    in: "./plugins/sitemap/public.ts",
     out: "plugins/sitemap/mod",
     exportPath: "./plugins/sitemap",
   },

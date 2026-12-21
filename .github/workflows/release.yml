@@ -47,6 +47,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: e2e
       - run: npm run quality:gate
+      - run: npm run test:installed
       - run: npm run release:local -- "$TARGET"
       - name: Verify the selected tarball and publish only on exact confirmation
         env:

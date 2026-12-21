@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { BuildWorkerEvent, Tasks } from "../types.ts";
+import type { BuildWorkerEvent, WorkerTasks as Tasks } from "../types.ts";
 
 // Independently bundled plugins and the CLI must share the active task log.
 const storageKey = Symbol.for("gustwind.taskLog.v1");

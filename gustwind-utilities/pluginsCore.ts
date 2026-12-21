@@ -13,6 +13,7 @@ import type {
   Routes,
   Send,
   Tasks,
+  WorkerTasks,
 } from "../types.ts";
 import { isDebugEnabled } from "../utilities/runtime.ts";
 import { drainAll } from "../utilities/concurrency.ts";
@@ -54,7 +55,7 @@ async function importPlugins({
   mode: Mode;
 }) {
   const loadedPluginDefinitions: PluginDefinition[] = [];
-  let initialTasks: Tasks = [];
+  let initialTasks: WorkerTasks = [];
   let messageTasks: Tasks;
 
   if (initialImportedPlugins) {
@@ -119,14 +120,14 @@ async function loadConfiguredPlugins({
   renderComponent: Render;
   renderComponentSync: RenderSync;
 }) {
-  const tasksToRun: Tasks = [];
+  const tasksToRun: WorkerTasks = [];
   const services = {
     cwd, outputDirectory, renderComponent, renderComponentSync, initLoadApi, mode,
   };
   const groups: PluginInitializer[][] = [];
   for (const definitions of initializationGroups(pluginDefinitions)) {
     const group = await Promise.all(definitions.map(async (definition) => {
-      const moduleTasks: Tasks = [];
+      const moduleTasks: WorkerTasks = [];
       const pluginModule = definition.module || await loadPluginModule({
         cwd, initLoadApi, path: definition.path, tasks: moduleTasks,
       });
@@ -241,7 +242,7 @@ function addInitialImportedPlugins(
   loadedPluginDefinitions: PluginDefinition[],
   initialImportedPlugins: LoadedPlugin[],
 ) {
-  let initialTasks: Tasks = [];
+  let initialTasks: WorkerTasks = [];
 
   initialImportedPlugins.forEach(({ plugin, tasks }) => {
     loadedPluginDefinitions.push(plugin);
@@ -338,7 +339,7 @@ async function loadPluginModule({
   cwd: string;
   initLoadApi: InitLoadApi;
   path: string;
-  tasks: Tasks;
+  tasks: WorkerTasks;
 }): Promise<Plugin> {
   const exports = await initLoadApi(tasks).module<{
     default?: Plugin;
@@ -382,7 +383,7 @@ type ImportPluginInput = {
 };
 
 async function importPlugin(input: ImportPluginInput): Promise<LoadedPlugin> {
-  const tasks: Tasks = [];
+  const tasks: WorkerTasks = [];
   const api = await initPluginApi(input, tasks).catch((error) => {
     console.error(`Plugin "${input.pluginModule.meta.name}" failed to initialize. Check its options and init hook.`);
     throw error;
@@ -411,7 +412,7 @@ async function initPluginApi(
     initLoadApi,
     mode,
   }: ImportPluginInput,
-  tasks: Tasks,
+  tasks: WorkerTasks,
 ) {
   return await pluginModule.init({
     cwd,
@@ -744,7 +745,7 @@ async function applyOnTasksRegistered({
   tasks,
 }: {
   plugins: PluginDefinition[];
-  tasks: Tasks;
+  tasks: WorkerTasks;
 }) {
   const send = createSend(plugins);
   const tasksRegistered = plugins

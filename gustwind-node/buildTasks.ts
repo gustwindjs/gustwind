@@ -2,7 +2,7 @@ import * as path from "node:path";
 import { cp, mkdir, writeFile } from "node:fs/promises";
 import { createBuildBenchmark } from "../utilities/buildBenchmark.ts";
 import { isDebugEnabled } from "../utilities/runtime.ts";
-import type { Tasks } from "../types.ts";
+import type { WorkerTasks as Tasks } from "../types.ts";
 
 const DEBUG = isDebugEnabled();
 const readOnlyTaskTypes = new Set([

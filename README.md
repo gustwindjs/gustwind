@@ -12,8 +12,8 @@ Gustwind is a Node.js-powered website creator that allows component-oriented dev
 
 Please see the documentation to learn more about the concepts.
 
-For the agreed 1.x support boundaries and known declaration gaps, see
-the [public API inventory](PUBLIC_API.md).
+For the 1.0 candidate, see the [compatibility policy](PUBLIC_API.md) and
+[migration guide](MIGRATIONS.md).
 
 ## Getting started
 

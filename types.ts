@@ -64,10 +64,10 @@ type LoadedPlugin = {
     meta: Plugin["meta"];
     api: PluginApi;
     context: Context;
-    moduleTasks?: Tasks;
-    tasks: Tasks;
+    moduleTasks?: WorkerTasks;
+    tasks: WorkerTasks;
   };
-  tasks: Tasks;
+  tasks: WorkerTasks;
 };
 type PluginsDefinition = {
   env: Record<string, string>;
@@ -111,7 +111,7 @@ type PluginParameters<O = Record<string, unknown>> = {
   options: O;
 };
 
-type InitLoadApi = (tasks: Tasks) => LoadApi;
+type InitLoadApi = (tasks: WorkerTasks) => LoadApi;
 type LoadApi = {
   // Replay dependency reads for every caller, including concurrent cache hits.
   memoize?<T>(fn: (key: string) => Promise<T>): (key: string) => Promise<T>;
@@ -246,7 +246,7 @@ type PluginApi<C = Context> = {
     pluginContext: C,
     buildDiagnostics?: BuildDiagnostics,
   ): Promise<Route | undefined> | undefined;
-  onTasksRegistered?({ send, tasks }: { tasks: Tasks; send: Send }): void;
+  onTasksRegistered?({ send, tasks }: { tasks: WorkerTasks; send: Send }): void;
 };
 
 // Applications can augment this interface with namespaced { payload, result } pairs.
@@ -269,13 +269,13 @@ type BuiltinReplies = {
   };
   getComponentDependencyGraph: {
     componentGraph: Record<string, {
-      dependencyTasks: Tasks;
+      dependencyTasks: WorkerTasks;
       directDependencies: string[];
       transitiveDependencies: string[];
       sourcePath: string;
       utilitiesPath?: string;
     }>;
-    globalDependencyTasks: Tasks;
+    globalDependencyTasks: WorkerTasks;
   };
 };
 type MessageResult<K extends SendMessageEvent["type"]> =
@@ -383,7 +383,8 @@ type Route = {
 type Scripts = Script[];
 type Script = { type: string; src: string };
 
-type Tasks = (BuildWorkerEvent)[];
+type Tasks = Extract<BuildWorkerEvent, { type: "writeFile" | "writeTextFile" | "copyFiles" }>[];
+type WorkerTasks = BuildWorkerEvent[];
 type BuildWorkerEvent =
   | {
     type: "init";
@@ -465,6 +466,7 @@ export type {
   Attributes,
   BuildDiagnostics,
   BuildWorkerEvent,
+  WorkerTasks,
   BuildWorkerMessageTypes,
   Category,
   Context,
