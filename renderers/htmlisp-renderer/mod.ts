@@ -1,10 +1,7 @@
 import * as path from "node:path";
-import { htmlispToHTML } from "../../htmlisp/htmlispToHTML.ts";
 import { htmlispToHTMLSync } from "../../htmlisp/htmlispToHTMLSync.ts";
 import { raw } from "../../htmlisp/utilities/rawHtml.ts";
 import type { Context, Utilities, Utility } from "../../types.ts";
-import { applyUtilities } from "../../htmlisp/utilities/applyUtilities.ts";
-import { defaultUtilities } from "../../htmlisp/defaultUtilities.ts";
 import {
   type ComponentDependencyGraph,
   type ComponentSourceDefinition,
@@ -28,6 +25,10 @@ import type {
 import { isDebugEnabled } from "../../utilities/runtime.ts";
 
 const DEBUG = isDebugEnabled();
+let rendering: Promise<typeof import("./render.ts")> | undefined;
+function loadRendering() {
+  return rendering ??= import("./render.ts");
+}
 type ComponentPathDefinition = { path: string; selection?: string[] };
 type HtmlispRendererPluginContext = {
   htmlLoader: ReturnType<typeof initLoader>;
@@ -227,6 +228,7 @@ async function prepareRendererContext({
       ...route.context?.meta,
     },
   };
+  const { applyUtilities, defaultUtilities } = await loadRendering();
   const appliedContext = await applyUtilities<Utility, Utilities, Context>(
     context,
     defaultUtilities,
@@ -274,6 +276,7 @@ async function renderRendererLayout(
 
   try {
     const startTime = globalThis.performance?.now?.() ?? Date.now();
+    const { htmlispToHTML } = await loadRendering();
     const markup = await htmlispToHTML({
       htmlInput: layout,
       components,
@@ -333,7 +336,7 @@ function getLayoutUtilities({
     : {};
 }
 
-function renderRendererComponent({
+async function renderRendererComponent({
   buildDiagnostics,
   componentName,
   context,
@@ -360,6 +363,7 @@ function renderRendererComponent({
     url: "",
   });
 
+  const { htmlispToHTML } = await loadRendering();
   return htmlispToHTML({
     htmlInput: getComponentHtmlInput(componentName, htmlInput, components),
     components,

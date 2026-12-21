@@ -1,4 +1,6 @@
 import * as path from "node:path";
+import { createHash } from "node:crypto";
+import { brotliCompressSync } from "node:zlib";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -839,17 +841,14 @@ export const plugin = {
       await readFile(path.join(outputDirectory, CACHE_MANIFEST_PATH), "utf8"),
     );
 
-    assert.equal(firstManifest.schemaVersion, 5);
+    assert.equal(firstManifest.schemaVersion, 6);
+    assert.ok(!JSON.stringify(firstManifest).includes('"stamp":'));
     assert.deepEqual(
-      firstManifest.routes["/"].dependencyTasks.map(({ payload }: { payload: { path: string } }) =>
-        payload.path
-      ),
+      firstManifest.routes["/"].dependencyTasks.map((id: number) => firstManifest.tasks[id].payload.path),
       ["home.txt"],
     );
     assert.deepEqual(
-      firstManifest.routes["/docs/"].dependencyTasks.map(({ payload }: { payload: { path: string } }) =>
-        payload.path
-      ),
+      firstManifest.routes["/docs/"].dependencyTasks.map((id: number) => firstManifest.tasks[id].payload.path),
       ["docs.txt"],
     );
 
@@ -926,6 +925,7 @@ test("gustwind-node reuses remote incremental cache outputs without HEAD checks"
       path.join(cwd, "router-plugin.ts"),
       `
 import * as path from "node:path";
+import { existsSync } from "node:fs";
 
 export const plugin = {
   meta: {
@@ -940,6 +940,7 @@ export const plugin = {
 
     return {
       getAllRoutes() {
+        if (existsSync(path.join(cwd, "omit-docs"))) delete routes.docs;
         return { routes, tasks: [] };
       },
       async matchRoute(url) {
@@ -1036,6 +1037,9 @@ export const plugin = {
     const requestedMethods: string[] = [];
     const requestedPaths: string[] = [];
     let missingArchive = false;
+    let corruptArchive = false;
+    let incompleteArchive = false;
+    const emptyTar = brotliCompressSync(Buffer.alloc(1024));
     let missingRemotePath: string | undefined;
 
     globalThis.fetch = (async (input, init) => {
@@ -1052,6 +1056,17 @@ export const plugin = {
 
       if (missingArchive && outputPath === ".gustwind/build-cache.tar.br") {
         return new Response("missing", { status: 404, statusText: "Not Found" });
+      }
+      if (corruptArchive && outputPath === ".gustwind/build-cache.tar.br") {
+        return new Response("corrupt");
+      }
+      if (incompleteArchive) {
+        if (outputPath === ".gustwind/build-cache.tar.br") return new Response(emptyTar);
+        if (outputPath === ".gustwind/build-cache.json") {
+          const manifest = JSON.parse(await readFile(path.join(outputDirectory, outputPath), "utf8"));
+          manifest.archive.hash = "sha256-" + createHash("sha256").update(emptyTar).digest("base64");
+          return Response.json(manifest);
+        }
       }
 
       if (outputPath === missingRemotePath) {
@@ -1092,6 +1107,33 @@ export const plugin = {
       "1",
     );
 
+    await writeFile(path.join(cwd, "omit-docs"), "");
+    const reduced = await buildNode({
+      cwd, cacheFrom: "https://cache.example", outputDirectory: remoteOutputDirectory,
+      pluginDefinitions, routeConcurrency: 1,
+    });
+    assert.equal(reduced.cacheHits, 1);
+    assert.deepEqual(requestedPaths.slice(2), [".gustwind/build-cache.json", ".gustwind/build-cache.tar.br"]);
+    for (const name of ["docs/index.html", "markers/docs.txt"]) {
+      await assert.rejects(stat(path.join(remoteOutputDirectory, name)), { code: "ENOENT" });
+    }
+    await rm(path.join(cwd, "omit-docs"));
+    corruptArchive = true;
+    const restored = await buildNode({
+      cwd, cacheFrom: "https://cache.example", outputDirectory: remoteOutputDirectory,
+      pluginDefinitions, routeConcurrency: 1,
+    });
+    assert.equal(restored.cacheHits, 2);
+    assert.deepEqual(requestedPaths.slice(-4), ["index.html", "markers/home.txt", "docs/index.html", "markers/docs.txt"]);
+    corruptArchive = false;
+    incompleteArchive = true;
+    const incomplete = await buildNode({
+      cwd, cacheFrom: "https://cache.example", outputDirectory: remoteOutputDirectory,
+      pluginDefinitions, routeConcurrency: 1,
+    });
+    assert.equal(incomplete.cacheHits, 2);
+    assert.deepEqual(requestedPaths.slice(-4), ["index.html", "markers/home.txt", "docs/index.html", "markers/docs.txt"]);
+    incompleteArchive = false;
     requestedMethods.length = 0;
     requestedPaths.length = 0;
     missingArchive = true;
@@ -1238,11 +1280,11 @@ export const plugin = {
       await readFile(path.join(outputDirectory, CACHE_MANIFEST_PATH), "utf8"),
     );
 
-    assert.equal(firstManifest.schemaVersion, 5);
+    assert.equal(firstManifest.schemaVersion, 6);
+    assert.equal(firstManifest.tasks.filter((task: { payload: { path: string } }) =>
+      task.payload.path === "components/SharedShell.html").length, 1);
     assert.deepEqual(
-      firstManifest.routes["/docs/"].dependencyTasks.map(({ payload }: { payload: { path: string } }) =>
-        payload.path
-      ),
+      firstManifest.routes["/docs/"].dependencyTasks.map((id: number) => firstManifest.tasks[id].payload.path),
       [
         "components/DocsLayout.html",
         "components/DocsOnly.html",

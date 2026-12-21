@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { promisify } from "node:util";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
@@ -46,6 +49,41 @@ export const plugin = {
     };
   }
 };`);
+}
+
+async function remoteRestore(archive: Buffer) {
+  const manifest = await readFile(path.join(cwd, "dist/.gustwind/build-cache.json"));
+  const requests: string[] = [];
+  const server = createServer((request, response) => {
+    requests.push(request.url ?? "");
+    if (request.url === "/.gustwind/build-cache.json") response.end(manifest);
+    else if (request.url === "/.gustwind/build-cache.tar.br") response.end(archive);
+    else response.writeHead(404).end();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const start = performance.now();
+    await promisify(execFile)(process.execPath, [
+      path.join(root, "gustwind-node/cli.ts"), "--benchmark", "--output", "./restored",
+      "--incremental", "--cache-from", `http://127.0.0.1:${address.port}`,
+    ], { cwd });
+    const wallMs = Math.round(performance.now() - start);
+    const report = JSON.parse(await readFile(path.join(cwd, "benchmark-results.json"), "utf8"));
+    assert.deepEqual(requests, ["/.gustwind/build-cache.json", "/.gustwind/build-cache.tar.br"]);
+    assert.equal(report.cacheHits, 1000);
+    assert.match(await readFile(path.join(cwd, "restored/page-999/index.html"), "utf8"), /Updated/);
+    results.push({
+      name: "Large HTTP restore", wallMs, buildMs: report.totalDurationMs,
+      rebuilt: report.routesBuilt, reused: report.cacheHits,
+      peakRssMB: Math.round(report.peakMemoryRssBytes / 1e6), manifestBytes: manifest.length,
+      restoreMs: report.phaseSummary.find(({ name }: { name: string }) => name === "restoreCacheArchive").durationMs,
+    });
+  } finally {
+    server.close();
+  }
 }
 
 async function collections() {
@@ -188,6 +226,7 @@ try {
   await rm(archive);
   await measure("Large republish", 1000, 0, true, true);
   assert.deepEqual(await readFile(archive), original);
+  await remoteRestore(original);
   await collections();
   console.table(results);
   await mkdir(path.join(root, "reports"), { recursive: true });

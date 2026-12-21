@@ -52,7 +52,7 @@ The same metrics are available through `buildNode({ collectBenchmark: true, ... 
 
 Incremental builds write `build/.gustwind/build-cache.json`. Add `--cache-archive` (`cacheArchive: true` in `buildNode`) to also write `build/.gustwind/build-cache.tar.br` for publication. The release and Netlify commands enable this. A subsequent local build drops the archive, and `--no-incremental` removes both files. Relative output paths resolve from the project directory; absolute paths are used directly.
 
-Cache schema 5 requires a one-time rebuild from older manifests. Each route records its page and auxiliary file sizes, filesystem timestamps, identity and SHA-256 digests. Local builds verify contents when metadata changes. Restored files from another directory or URL always undergo content verification. Missing or damaged files trigger a rebuild of the owning route.
+Cache schema 6 requires a one-time rebuild from older manifests. The compact manifest stores shared dependency tasks once and records file sizes and SHA-256 digests for pages and auxiliary files. Filesystem timestamps and identities stay in the project's private `.gustwind/indexes` directory. Missing or changed local metadata triggers content verification. Files restored from another directory or URL always undergo content verification. Missing or damaged files trigger a rebuild of the owning route.
 
 The route cache includes plugin paths, order, parallel initialization settings and options. Object key order is ignored; array order matters. Changing a setting invalidates the site's pages. Programmatic builds with inline plugins or options such as functions skip page reuse because their behavior cannot be fingerprinted reliably. Use file-backed plugins with plain JSON options for reusable builds.
 
@@ -88,7 +88,7 @@ During static builds with the config router, `matchRoute.exists?.(url)` checks t
 
 `--benchmark` defaults to a full rebuild. Add `--incremental` and run twice against the same output directory to measure reuse. The JSON includes `cacheHits` and `routesBuilt`. With `--cache-archive`, unchanged builds verify the compressed archive and skip rewriting it when every route is reused.
 
-`npm run benchmark:scenarios` compares fresh, unchanged, single-page, shared-component, and full builds on a temporary 50-page site, then measures fresh and unchanged builds on 1,000 pages. It also grows an indexed collection from 100 to 400 articles, edits, adds and deletes articles, and checks rebuilt pages, output contents, index calls and manifest growth. `reports/benchmark-scenarios.json` includes CLI time, internal build time and peak RSS.
+`npm run benchmark:scenarios` compares fresh, unchanged, single-page, shared-component, and full builds on a temporary 50-page site. On 1,000 pages it checks selective repair, deterministic publication and restoration over loopback HTTP. Remote builds verify the compressed archive before streaming decompression, then write only active routes in bounded batches. It also grows an indexed collection from 100 to 400 articles, edits, adds and deletes articles, and checks rebuilt pages, output contents, index calls and manifest growth. `reports/benchmark-scenarios.json` includes CLI time, internal build time and peak RSS.
 
 Sample benchmark for this repository on April 13, 2026. These numbers are machine-dependent and should be treated as an example, not a guarantee:
 

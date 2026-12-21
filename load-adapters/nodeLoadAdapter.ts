@@ -265,40 +265,14 @@ async function hasRemoteModuleDependencies(
   visitedPaths.add(modulePath);
 
   const { specifiers } = await readModuleSource(modulePath);
-  for (const specifier of specifiers) {
-    if (await moduleSpecifierHasRemoteDependency(modulePath, specifier, visitedPaths)) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-async function moduleSpecifierHasRemoteDependency(
-  modulePath: string,
-  specifier: string,
-  visitedPaths: Set<string>,
-) {
-  return (
-    isRemoteSpecifier(specifier) ||
-    (await localDependencyHasRemoteModule(modulePath, specifier, visitedPaths))
-  );
-}
-
-async function localDependencyHasRemoteModule(
-  modulePath: string,
-  specifier: string,
-  visitedPaths: Set<string>,
-) {
-  if (!isLocalSpecifier(specifier)) {
-    return false;
-  }
-
-  const dependencyPath = resolveDependencyPath(modulePath, specifier);
-
-  return dependencyPath
-    ? await hasRemoteModuleDependencies(dependencyPath, visitedPaths)
-    : false;
+  if (specifiers.some(isRemoteSpecifier)) return true;
+  // Sibling imports share this root's cycle guard and build-scoped source reads.
+  const dependencies = specifiers.filter(isLocalSpecifier)
+    .map((specifier) => resolveDependencyPath(modulePath, specifier))
+    .filter((file) => file !== undefined);
+  return (await Promise.all(dependencies.map((file) =>
+    hasRemoteModuleDependencies(file, visitedPaths)
+  ))).some(Boolean);
 }
 
 function isRemoteSpecifier(specifier: string) {

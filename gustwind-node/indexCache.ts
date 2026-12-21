@@ -69,6 +69,15 @@ export function createIndexCache(cwd: string, output: string) {
     }
   }
 
-  // Only entries validated against this build's filesystem snapshot are shared.
-  return { forTasks, save, digests };
+  // Keep machine-specific output identities out of the published manifest.
+  async function rememberOutput(name: string, stamp: string, digest: string) {
+    const key = JSON.stringify(["output", name, 1]);
+    const old = (await (previous ??= restore())).get(key);
+    const matches = old?.stamp === stamp && old.digest === digest;
+    next.set(key, { stamp, digest, value: null });
+    if (!matches) changed = true;
+    return matches;
+  }
+
+  return { forTasks, save, digests, rememberOutput };
 }

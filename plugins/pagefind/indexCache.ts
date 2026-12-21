@@ -2,7 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { deserialize, serialize } from "node:v8";
-import { glob } from "tinyglobby";
 import type { IndexFile } from "pagefind";
 import type { LoadApi } from "../../types.ts";
 import { fingerprint } from "../../utilities/buildCache.ts";
@@ -17,6 +16,7 @@ export async function getCachedIndex(
   generate: () => Promise<IndexFile[]>,
 ) {
   // Pagefind scans the directory, including HTML copied by other plugins.
+  const { glob } = await import("tinyglobby");
   const paths = await glob("**/*.html", { cwd: output, dot: true, onlyFiles: true });
   const pages = await mapWithConcurrency(paths.sort(), 16, async (file) =>
     [file, await indexFile(path.join(output, file), "pagefind:html:v1", fingerprint)]

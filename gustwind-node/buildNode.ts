@@ -182,6 +182,7 @@ async function buildNode(options: BuildNodeOptions): Promise<BuildNodeResult> {
     return config.incremental
       ? await withDependencyCache(
         () => runNodeBuild(config), config.indexCache?.digests, config.indexCache?.forTasks(),
+        config.indexCache?.rememberOutput,
       )
       : await withModuleSources(() => runNodeBuild(config));
   } finally {
@@ -357,25 +358,7 @@ async function prepareNodeBuild(config: BuildNodeRunConfig) {
       preservesCurrentOutput: config.preservesCurrentOutput,
     })
   );
-  if (config.previousCache?.source.kind === "http") {
-    await timeBuildPhase(benchmark, "restoreCacheArchive", () =>
-      restorePreviousCacheArchive(config)
-    );
-  }
-
   return benchmark;
-}
-
-async function restorePreviousCacheArchive(config: BuildNodeRunConfig) {
-  if (!config.previousCache) {
-    return false;
-  }
-
-  return await restoreIncrementalBuildCacheArchive(
-    config.previousCache.cache,
-    config.previousCache.source,
-    config.outputDirectory,
-  );
 }
 
 async function prepareBuildOutputDirectory({
@@ -490,7 +473,18 @@ async function runNodeBuildTasks({
   config: BuildNodeRunConfig;
   nextIncrementalCacheRoutes: Record<string, IncrementalBuildRouteCacheEntry>;
 }) {
-  await removeDeletedOutputsWhenPreserving(config, buildInputs.routes);
+  const previous = config.previousCache;
+  if (previous) {
+    const active = Object.keys(buildInputs.routes)
+      .filter((url) => buildInputs.routes[url].layout).map(toRouteOutputUrl);
+    if (previous.source.kind === "http") {
+      await timeBuildPhase(benchmark, "restoreCacheArchive", () =>
+        restoreIncrementalBuildCacheArchive(previous.cache, previous.source, config.outputDirectory, active)
+      );
+    } else if (config.preservesCurrentOutput) {
+      await removeDeletedRouteOutputs(config.outputDirectory, previous.cache, active);
+    }
+  }
   await runPrepareAndRouterTasks(benchmark, config, buildInputs);
 
   return await runCachedBuildTasks(
@@ -500,19 +494,6 @@ async function runNodeBuildTasks({
     buildInputs,
     nextIncrementalCacheRoutes,
   );
-}
-
-async function removeDeletedOutputsWhenPreserving(
-  config: BuildNodeRunConfig,
-  routes: Record<string, Route>,
-) {
-  if (config.preservesCurrentOutput) {
-    await removeDeletedRouteOutputs(
-      config.outputDirectory,
-      config.previousCache?.cache,
-      Object.keys(routes).map(toRouteOutputUrl),
-    );
-  }
 }
 
 async function runPrepareAndRouterTasks(

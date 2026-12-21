@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { glob } from "tinyglobby";
 import { hashDependencyTasks } from "../../utilities/incrementalBuildCache.ts";
 import type { LoadApi, Mode } from "../../types.ts";
 import { mapWithConcurrency } from "../../utilities/concurrency.ts";
@@ -109,6 +108,27 @@ async function findTailwindContentFiles(
   baseDirectory: string,
 ) {
   try {
+    // A single recursive extension list needs no glob engine. Fall back for
+    // symlinks so traversal and cycle handling match the general case.
+    const simple = patterns.length === 1 && /^\.\/\*\*\/\*\.\{([a-zA-Z0-9]+(?:,[a-zA-Z0-9]+)+)\}$/.exec(patterns[0]);
+    if (simple) {
+      const extensions = simple[1].split(",").map((extension) => "." + extension);
+      const files: string[] = [];
+      async function visit(directory: string): Promise<boolean> {
+        for (const entry of await readdir(directory, { withFileTypes: true })) {
+          if (entry.isSymbolicLink()) return false;
+          if (entry.isDirectory()) {
+            if (entry.name === "node_modules" || (entry.name === ".gustwind" && directory === baseDirectory)) continue;
+            if (!await visit(path.join(directory, entry.name))) return false;
+          } else if (entry.isFile() && extensions.some((extension) => entry.name.endsWith(extension))) {
+            files.push(path.join(directory, entry.name));
+          }
+        }
+        return true;
+      }
+      if (await visit(baseDirectory)) return files;
+    }
+    const { glob } = await import("tinyglobby");
     return await glob(patterns, {
       absolute: true,
       cwd: baseDirectory,

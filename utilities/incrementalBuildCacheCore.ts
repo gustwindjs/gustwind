@@ -5,7 +5,7 @@ import { readModuleSource, withModuleSources } from "./moduleSource.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createReadStream, createWriteStream, type Dirent } from "node:fs";
 import { pipeline } from "node:stream/promises";
-import { constants, createBrotliCompress, brotliDecompress } from "node:zlib";
+import { constants, createBrotliCompress, createBrotliDecompress } from "node:zlib";
 import {
   cp,
   mkdir,
@@ -16,18 +16,16 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import type { BuildWorkerEvent, LoadApi, Route } from "../types.ts";
 
-const CACHE_SCHEMA_VERSION = 5;
+const CACHE_SCHEMA_VERSION = 6;
 const CACHE_MANIFEST_PATH = path.join(".gustwind", "build-cache.json");
 const CACHE_ARCHIVE_FORMAT = "tar+br";
 const CACHE_ARCHIVE_PATH = path.join(".gustwind", "build-cache.tar.br");
 const MISSING_DEPENDENCY_HASH = "(missing)";
 const TAR_BLOCK_SIZE = 512;
 const TAR_TYPE_FILE = "0";
-const brotliDecompressAsync = promisify(brotliDecompress);
 const dependencyTaskTypes = new Set([
   "listDirectory",
   "loadJSON",
@@ -41,7 +39,7 @@ type DependencyTask = Extract<
 >;
 
 type IncrementalBuildRouteCacheEntry = {
-  outputMetadata: Record<string, { size: number; digest: string; stamp: string }>;
+  outputMetadata: Record<string, { size: number; digest: string }>;
   noindex?: boolean;
   reads?: { collections: string[]; links: string[]; matches: string[] };
   dependencyTasks: DependencyTask[];
@@ -53,6 +51,13 @@ type IncrementalBuildCache = {
   archive?: IncrementalBuildCacheArchive;
   routes: Record<string, IncrementalBuildRouteCacheEntry>;
   schemaVersion: number;
+};
+
+type CacheManifest = Omit<IncrementalBuildCache, "routes"> & {
+  tasks: DependencyTask[];
+  routes: Record<string, Omit<IncrementalBuildRouteCacheEntry, "dependencyTasks"> & {
+    dependencyTasks: number[];
+  }>;
 };
 
 type IncrementalBuildCacheArchive = {
@@ -68,6 +73,7 @@ type IncrementalBuildCacheSource =
     }
   | {
       archiveRestored?: boolean;
+      verified?: Map<string, { stamp: string; digest: string }>;
       kind: "http";
       rootUrl: string;
     };
@@ -124,7 +130,9 @@ async function fetchCacheSourceFile(
   return Buffer.from(await response.arrayBuffer());
 }
 
+type RememberOutput = (name: string, stamp: string, digest: string) => Promise<boolean>;
 const dependencyCache = new AsyncLocalStorage<{
+  rememberOutput?: RememberOutput;
   digests?: ReadonlyMap<string, string>;
   hashes: Map<string, Promise<string | null>>;
   collections: WeakMap<object, string>;
@@ -134,9 +142,10 @@ function withDependencyCache<T>(
   build: () => Promise<T>,
   digests?: ReadonlyMap<string, string>,
   indexModule?: LoadApi["indexFile"],
+  rememberOutput?: RememberOutput,
 ) {
   return withModuleSources(() =>
-    dependencyCache.run({ hashes: new Map(), collections: new WeakMap(), digests }, build),
+    dependencyCache.run({ hashes: new Map(), collections: new WeakMap(), digests, rememberOutput }, build),
     indexModule,
   );
 }
@@ -265,7 +274,8 @@ async function recordOutputMetadata(directory: string, outputs: Map<string, stri
     const size = Buffer.byteLength(data);
     const digest = createHash("sha256").update(data).digest("hex");
     const stamp = await outputStamp(path.join(directory, name), size);
-    return [name, { size, digest, stamp }] as const;
+    await dependencyCache.getStore()?.rememberOutput?.(name, stamp, digest);
+    return [name, { size, digest }] as const;
   })));
 }
 
@@ -275,19 +285,19 @@ async function validateCachedOutputs(
   source: IncrementalBuildCacheSource,
 ) {
   const local = shouldSkipCacheRestore(source, directory);
-  let updated: IncrementalBuildRouteCacheEntry["outputMetadata"] | undefined;
   // Finish all reads before the caller clears a rejected route.
   for (const name of entry.outputPaths) {
     const file = path.join(directory, name);
     const expected = entry.outputMetadata[name];
     const stamp = await outputStamp(file, expected.size);
-    if (local && stamp === expected.stamp) continue;
+    const known = await dependencyCache.getStore()?.rememberOutput?.(name, stamp, expected.digest);
+    if (local && known) continue;
+    const verified = source.kind === "http" ? source.verified?.get(toTarPath(name)) : undefined;
+    if (verified?.stamp === stamp && verified.digest === expected.digest) continue;
     const digest = createHash("sha256").update(await readFile(file)).digest("hex");
     if (digest !== expected.digest) throw new Error(`Cached output changed: ${name}`);
-    updated ??= { ...entry.outputMetadata };
-    updated[name] = { ...expected, stamp };
   }
-  return updated ? { ...entry, outputMetadata: updated } : entry;
+  return entry;
 }
 
 async function readIncrementalBuildCache(
@@ -317,18 +327,22 @@ async function readIncrementalBuildCache(
               return await response.text();
             },
           );
-    const cache = JSON.parse(manifest) as IncrementalBuildCache;
-
-    if (cache.schemaVersion !== CACHE_SCHEMA_VERSION ||
-      Object.values(cache.routes).some(({ outputPaths, outputMetadata }) =>
-        !outputPaths.length || outputPaths.some((name) =>
-          !isSafeRelativeOutputPath(name) || !Object.hasOwn(outputMetadata, name)
-        )
-      )) {
-      return;
+    const { schemaVersion, archive, routes, tasks } = JSON.parse(manifest) as CacheManifest;
+    if (schemaVersion !== CACHE_SCHEMA_VERSION || !Array.isArray(tasks) ||
+      !tasks.every(isDependencyTask)) return;
+    const expanded: IncrementalBuildCache["routes"] = Object.create(null);
+    for (const [url, route] of Object.entries(routes)) {
+      const { outputPaths, outputMetadata } = route;
+      if (!outputPaths.length || outputPaths.some((name) =>
+        !isSafeRelativeOutputPath(name) || !Object.hasOwn(outputMetadata, name)
+      )) return;
+      const dependencyTasks = route.dependencyTasks.map((id) => {
+        if (!Number.isInteger(id) || !tasks[id]) throw new Error("Invalid task reference");
+        return tasks[id];
+      });
+      expanded[url] = { ...route, dependencyTasks };
     }
-
-    return { cache, source };
+    return { cache: { schemaVersion, archive, routes: expanded }, source };
   } catch {
     return;
   }
@@ -438,24 +452,28 @@ async function writeIncrementalBuildCache(
   }
 
   await mkdir(path.dirname(cachePath), { recursive: true });
-  await writeFile(
-    cachePath,
-    JSON.stringify(
-      {
-        archive,
-        routes,
-        schemaVersion: CACHE_SCHEMA_VERSION,
-      },
-      null,
-      2,
-    ) + "\n",
-  );
+  const ids = new Map<string, number>();
+  const tasks: DependencyTask[] = [];
+  const compact = Object.fromEntries(Object.entries(routes).map(([url, route]) => {
+    const dependencyTasks = route.dependencyTasks.map((task) => {
+      const key = JSON.stringify(task);
+      const id = ids.get(key);
+      if (id !== undefined) return id;
+      ids.set(key, tasks.length);
+      return tasks.push(task) - 1;
+    });
+    return [url, { ...route, dependencyTasks }];
+  }));
+  await writeFile(cachePath, JSON.stringify({
+    archive, routes: compact, tasks, schemaVersion: CACHE_SCHEMA_VERSION,
+  } satisfies CacheManifest) + "\n");
 }
 
 async function restoreIncrementalBuildCacheArchive(
   cache: IncrementalBuildCache,
   cacheSource: IncrementalBuildCacheSource,
   outputDirectory: string,
+  activeRoutes: string[],
 ) {
   if (
     cacheSource.kind !== "http" ||
@@ -472,7 +490,13 @@ async function restoreIncrementalBuildCacheArchive(
       return false;
     }
 
-    await extractTarBrotliArchive(archive, outputDirectory);
+    const wanted = new Map<string, { size: number; digest: string }>();
+    for (const url of activeRoutes) {
+      const route = cache.routes[url];
+      if (!route) continue;
+      for (const name of route.outputPaths) wanted.set(toTarPath(name), route.outputMetadata[name]);
+    }
+    cacheSource.verified = await extractTarBrotliArchive(archive, outputDirectory, wanted);
     cacheSource.archiveRestored = true;
 
     return true;
@@ -652,52 +676,78 @@ function createTarPadding(size: number) {
   return Buffer.alloc(padding);
 }
 
-async function extractTarBrotliArchive(archive: Buffer, outputDirectory: string) {
-  const tar = await brotliDecompressAsync(archive);
-  let offset = 0;
-
-  while (offset + TAR_BLOCK_SIZE <= tar.length) {
-    const header = tar.subarray(offset, offset + TAR_BLOCK_SIZE);
-
-    if (isEmptyTarBlock(header)) {
-      break;
-    }
-
-    const outputPath = readTarPath(header);
-    const size = readTarOctal(header, 124, 12);
-    const type = header.toString("utf8", 156, 157);
-    const dataOffset = offset + TAR_BLOCK_SIZE;
-    const nextOffset = dataOffset + size + createTarPadding(size).length;
-
-    if (nextOffset > tar.length) {
-      throw new Error("Cache archive entry extends past archive data");
-    }
-
-    if ((type === TAR_TYPE_FILE || type === "\0") && outputPath) {
-      await extractTarFile(
-        outputDirectory,
-        outputPath,
-        tar.subarray(dataOffset, dataOffset + size),
-      );
-    }
-
-    offset = nextOffset;
-  }
-}
-
-async function extractTarFile(
+async function extractTarBrotliArchive(
+  archive: Buffer,
   outputDirectory: string,
-  outputPath: string,
-  data: Buffer,
+  wanted: Map<string, { size: number; digest: string }>,
 ) {
-  if (!isSafeRelativeOutputPath(outputPath)) {
-    throw new Error(`Unsafe path in cache archive: ${outputPath}`);
+  const verified = new Map<string, { stamp: string; digest: string }>();
+  const decoder = createBrotliDecompress({ chunkSize: 64 * 1024 });
+  const chunks = decoder[Symbol.asyncIterator]();
+  let rest: Buffer = Buffer.alloc(0);
+  async function take(size: number, skip = false) {
+    const parts: Buffer[] = [];
+    while (size > 0) {
+      if (!rest.length) {
+        const next = await chunks.next();
+        if (next.done) throw new Error("Truncated cache archive");
+        rest = next.value;
+      }
+      const length = Math.min(size, rest.length);
+      if (!skip) parts.push(rest.subarray(0, length));
+      rest = rest.subarray(length);
+      size -= length;
+    }
+    return parts.length === 1 ? parts[0] : Buffer.concat(parts);
   }
 
-  const targetPath = path.join(outputDirectory, outputPath);
+  const batch: { name: string; data: Buffer; digest: string }[] = [];
+  let bytes = 0;
+  async function flush() {
+    // Settle all writes before falling back to individual HTTP requests.
+    const results = await Promise.allSettled(batch.map(async ({ name, data, digest }) => {
+      const file = path.join(outputDirectory, name);
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, data);
+      verified.set(name, { stamp: await outputStamp(file, data.length), digest });
+    }));
+    for (const result of results) if (result.status === "rejected") throw result.reason;
+    batch.length = 0;
+    bytes = 0;
+  }
 
-  await mkdir(path.dirname(targetPath), { recursive: true });
-  await writeFile(targetPath, data);
+  decoder.end(archive);
+  try {
+    while (true) {
+      const header = await take(TAR_BLOCK_SIZE);
+      if (isEmptyTarBlock(header)) break;
+      const name = readTarPath(header);
+      const size = readTarOctal(header, 124, 12);
+      if (!Number.isSafeInteger(size) || size < 0 || !isSafeRelativeOutputPath(name) ||
+        (header[156] !== 0 && header[156] !== TAR_TYPE_FILE.charCodeAt(0))) {
+        throw new Error("Invalid cache archive entry");
+      }
+      const expected = wanted.get(name);
+      if (expected) {
+        if (size !== expected.size) throw new Error("Incorrect archive entry size");
+        if (batch.length >= 16 || bytes + size > 4 * 1024 ** 2) await flush();
+        const data = await take(size);
+        const digest = createHash("sha256").update(data).digest("hex");
+        if (digest !== expected.digest) throw new Error("Incorrect archive entry digest");
+        batch.push({ name, data, digest });
+        bytes += size;
+        wanted.delete(name);
+      } else {
+        await take(size, true);
+      }
+      await take((TAR_BLOCK_SIZE - size % TAR_BLOCK_SIZE) % TAR_BLOCK_SIZE, true);
+    }
+    if (wanted.size) throw new Error("Missing cache archive entries");
+    await flush();
+    return verified;
+  } finally {
+    decoder.destroy();
+  }
 }
 
 function isEmptyTarBlock(block: Buffer) {
