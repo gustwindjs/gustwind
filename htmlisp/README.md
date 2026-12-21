@@ -64,7 +64,8 @@ The option is off by default and has no effect when escaping is disabled.
 Run `npm run benchmark:htmlisp` in the repository to measure both paths.
 It reports median microseconds per render and heap change after forced
 garbage collection. Small negative heap changes can occur. Use the same
-Node version and machine when comparing revisions.
+Node version and machine when comparing revisions. See the [benchmark
+results and guidance](https://github.com/gustwindjs/gustwind/blob/main/htmlisp/performance.md).
 
 ## Expressions
 

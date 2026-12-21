@@ -31,14 +31,14 @@ The current HTMLisp implementation has a few properties that strongly affect wha
   - local binding carrier
   - dynamic tag replacement through `&type`
 - components can now be registered as strings or functions
-- async and sync rendering paths are maintained in parallel
+- async and sync rendering share traversal and expression evaluation
 
 That means:
 
 - expression sugar is cheap if it stays inside existing `&...` attributes
 - renderer changes are cheap if they reuse the current AST shape
 - brand new surface syntax is expensive if it bypasses HTML tag parsing
-- every non-trivial feature must be implemented twice unless common logic is extracted first
+- changes to the common runtime need coverage in both rendering modes
 
 ## Concrete Decision Summary
 
@@ -90,14 +90,10 @@ Status: complete
 
 #### Why This Phase Exists
 
-Today the same concepts are duplicated across:
-
-- `htmlisp/utilities/parseExpressions.ts`
-- `htmlisp/utilities/parseExpressionsSync.ts`
-- `htmlisp/utilities/astToHTML.ts`
-- `htmlisp/utilities/astToHTMLSync.ts`
-
-If feature work starts without reducing duplication, each later step becomes slower and easier to break.
+The original implementations duplicated expression evaluation and tree
+traversal. The [performance pass](performance.md) consolidated them in
+`htmlisp/utilities/parseExpressions.ts` and `htmlisp/utilities/astToHTML.ts`.
+The synchronous entry point still rejects promise-returning operations.
 
 #### Deliverables
 
@@ -437,9 +433,9 @@ Current decision:
 - `htmlisp/htmlispToHTMLSync.ts`
 - `htmlisp/utilities/parseExpression.ts`
 - `htmlisp/utilities/parseExpressions.ts`
-- `htmlisp/utilities/parseExpressionsSync.ts`
+- `htmlisp/utilities/template.ts`
 - `htmlisp/utilities/applyUtility.ts`
-- `htmlisp/utilities/applyUtilitySync.ts`
+- `htmlisp/utilities/applyUtilityShared.ts`
 - `htmlisp/utilities/astToHTML.ts`
 - `htmlisp/utilities/astToHTMLSync.ts`
 - `htmlisp/utilities/renderElement.ts`
