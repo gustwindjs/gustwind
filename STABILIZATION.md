@@ -19,8 +19,13 @@ or link to it. Product decisions below are proposals until agreed.
   Decision: release Gustwind and HTMLisp independently. The manual workflow
   defaults to a dry run. [DEV.md](DEV.md) covers trusted publishing and recovery.
   Package tests simulate repeat runs, partial publication and mismatched bytes.
-  Remaining: verify GitHub dry runs and check provenance, integrity and release
-  notes on the next authorized publication of each package.
+  At `a15e8c2e`, [CI](https://github.com/gustwindjs/gustwind/actions/runs/50838203645)
+  and both GitHub dry runs passed:
+  [Gustwind 0.182.0](https://github.com/gustwindjs/gustwind/actions/runs/50838220028)
+  and [HTMLisp 0.100.0](https://github.com/gustwindjs/gustwind/actions/runs/50838220159).
+  Both builds differed from the existing npm tarballs. Neither was published.
+  Remaining: check provenance, integrity and release notes on the next
+  authorized publication of each package using a new version.
 - [ ] **S03 — Resolve version and tag history.** The remote `v1.0.0` tag
   already points to `f58d5c0e` (2026-06-03). Check npm version availability
   independently. Choose an unambiguous tag and release-candidate convention
