@@ -5,7 +5,7 @@ import { deserialize, serialize } from "node:v8";
 import type { Tasks } from "../types.ts";
 import { recordTask } from "../utilities/taskLogContext.ts";
 
-type Entry = { stamp: string; value: unknown };
+type Entry = { stamp: string; digest: string; value: unknown };
 
 // Keep parsed source data private, outside the published output directory.
 // The build lock serializes writers for this output.
@@ -13,6 +13,7 @@ export function createIndexCache(cwd: string, output: string) {
   const id = createHash("sha256").update(output).digest("hex");
   const file = path.join(cwd, ".gustwind", "indexes", `${id}.bin`);
   const next = new Map<string, Entry>();
+  const digests = new Map<string, string>();
   let previous: Promise<Map<string, Entry>> | undefined;
   let changed = false;
 
@@ -26,14 +27,14 @@ export function createIndexCache(cwd: string, output: string) {
     return new Map();
   }
 
-  function forTasks(tasks: Tasks) {
+  function forTasks(tasks?: Tasks) {
     return async function indexFile<T>(
       source: string,
       version: string,
       parse: (text: string) => T | Promise<T>,
     ): Promise<T> {
       const absolute = path.resolve(cwd, source);
-      recordTask(tasks, { type: "readTextFile", payload: { path: absolute, type: "" } });
+      if (tasks) recordTask(tasks, { type: "readTextFile", payload: { path: absolute, type: "" } });
       const key = JSON.stringify([absolute, version]);
       const [old, info] = await Promise.all([
         previous ??= restore(),
@@ -41,12 +42,16 @@ export function createIndexCache(cwd: string, output: string) {
       ]);
       const stamp = `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
       const entry = next.get(key) ?? old.get(key);
-      if (entry?.stamp === stamp) {
+      if (entry?.stamp === stamp && entry.digest) {
         next.set(key, entry);
+        digests.set(absolute, entry.digest);
         return entry.value as T;
       }
-      const value = await parse(await readFile(absolute, "utf8"));
-      next.set(key, { stamp, value });
+      const bytes = await readFile(absolute);
+      const digest = createHash("sha256").update(bytes).digest("hex");
+      const value = await parse(bytes.toString("utf8"));
+      next.set(key, { stamp, digest, value });
+      digests.set(absolute, digest);
       changed = true;
       return value;
     };
@@ -64,5 +69,6 @@ export function createIndexCache(cwd: string, output: string) {
     }
   }
 
-  return { forTasks, save };
+  // Only entries validated against this build's filesystem snapshot are shared.
+  return { forTasks, save, digests };
 }

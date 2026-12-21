@@ -85,16 +85,18 @@ async function loadLocalComponents(
   },
 ): Promise<ParsedComponents> {
   const { cwd, loadDir } = options;
-  const componentFiles = await loadDir({
+  const files = await loadDir({
     path: path.join(cwd, componentsPath),
-    extension,
+    extension: "",
     recursive: true,
     type: "components",
   });
 
+  const componentFiles = files.filter(({ path }) => path.endsWith(extension));
+  const paths = new Set(files.map(({ path }) => path));
   return await Promise.all(
     componentFiles.map(({ path: filePath }) =>
-      loadLocalComponent({ extension, filePath, options })
+      loadLocalComponent({ extension, filePath, options, paths })
     ),
   );
 }
@@ -104,7 +106,9 @@ async function loadLocalComponent(
     extension,
     filePath,
     options,
+    paths,
   }: {
+    paths: Set<string>;
     extension: string;
     filePath: string;
     options: ComponentLoaderOptions;
@@ -112,29 +116,21 @@ async function loadLocalComponent(
 ): Promise<ParsedComponents[number]> {
   const { loadModule, readTextFile } = options;
   const componentName = path.basename(filePath, path.extname(filePath));
-  const utilitiesPath = filePath.replace(extension, ".server.ts");
-  const utilities = await loadOptionalUtilities(loadModule, utilitiesPath);
+  const utilitiesPath = filePath.slice(0, -extension.length) + ".server.ts";
+  const [component, utilities] = await Promise.all([
+    readTextFile(filePath),
+    paths.has(utilitiesPath) ? loadModule(utilitiesPath) : undefined,
+  ]);
 
   return [
     componentName,
     {
-      component: await readTextFile(filePath),
+      component,
       sourcePath: filePath,
       utilities,
       utilitiesPath: utilities ? utilitiesPath : undefined,
     },
   ];
-}
-
-async function loadOptionalUtilities(
-  loadModule: ComponentLoaderOptions["loadModule"],
-  utilitiesPath: string,
-) {
-  try {
-    return await loadModule(utilitiesPath);
-  } catch (_err) {
-    return;
-  }
 }
 
 function createLoadedComponents(components: ParsedComponents) {

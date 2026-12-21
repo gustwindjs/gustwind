@@ -18,12 +18,12 @@ test("watch build reuses content workers and refreshes transitive modules", { ti
     import { prefix } from "./prefix.ts";
     export const plugin = {
       meta: { name: "test", description: "watch fixture" },
-      init({ load }) {
+      init({ load, options }) {
         const page = { layout: "Page" };
         return {
           getAllRoutes: () => ({ routes: { "/": page }, tasks: [] }),
           matchRoute: () => page,
-          renderLayout: async () => prefix + await load.textFile("data.md"),
+          renderLayout: async () => prefix + await load.textFile("data.md") + (options.suffix ?? ""),
         };
       },
     };`);
@@ -47,6 +47,8 @@ test("watch build reuses content workers and refreshes transitive modules", { ti
     assert.equal(await built("Asecond"), pid);
     await put("prefix.ts", 'export const prefix = "B";');
     assert.notEqual(await built("Bsecond"), pid);
+    await put("plugins.json", JSON.stringify({ plugins: [{ path: "./plugin.ts", options: { suffix: "!" } }] }));
+    await built("Bsecond!");
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
       const exit = once(child, "exit");

@@ -7,7 +7,63 @@ import test from "node:test";
 import { buildNode } from "./build.ts";
 import { createIndexCache } from "./indexCache.ts";
 import { runWithTaskLog } from "../utilities/taskLogContext.ts";
-import { CACHE_MANIFEST_PATH } from "../utilities/incrementalBuildCache.ts";
+import { CACHE_MANIFEST_PATH, hashDependencyTasks, withDependencyCache } from "../utilities/incrementalBuildCache.ts";
+
+test("plugin settings and order invalidate pages, object key order does not", async (t) => {
+  const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-options-"));
+  t.after(() => rm(cwd, { force: true, recursive: true }));
+  await writeFile(path.join(cwd, "page.ts"), `
+    export const plugin = {
+      meta: { name: "page", description: "fixture" },
+      init({ options }) {
+        const page = { layout: "Page" };
+        return {
+          getAllRoutes: () => ({ routes: { "/": page }, tasks: [] }),
+          matchRoute: () => page,
+          renderLayout: () => options.display.label,
+        };
+      },
+    };`);
+  await writeFile(path.join(cwd, "extra.ts"), `
+    export const plugin = { meta: { name: "extra", description: "fixture" }, init: () => ({}) };`);
+  const build = (display: Record<string, unknown>, reverse = false) => {
+    const plugins = [
+      { path: "./page.ts", options: { display }, module: undefined as never },
+      { path: "./extra.ts", options: {}, module: undefined as never },
+    ];
+    return buildNode({ cwd, outputDirectory: "out", pluginDefinitions: reverse ? plugins.reverse() : plugins });
+  };
+  await build({ label: "first", list: [1, 2] });
+  assert.equal((await build({ list: [1, 2], label: "first" })).cacheHits, 1);
+  const options = { label: "second", list: [1, 2] };
+  assert.equal((await build(options)).routesBuilt, 1);
+  assert.equal(await readFile(path.join(cwd, "out/index.html"), "utf8"), "second");
+  assert.equal((await build(options, true)).routesBuilt, 1);
+  assert.equal((await build(options, true)).cacheHits, 1);
+  assert.equal((await build({ ...options, list: [2, 1] }, true)).routesBuilt, 1);
+  assert.equal((await build({ ...options, dynamic: () => true })).cacheHits, 0);
+});
+
+test("only validated index entries supply raw file digests within one build", async (t) => {
+  const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-digest-"));
+  t.after(() => rm(cwd, { force: true, recursive: true }));
+  const output = path.join(cwd, "out");
+  const file = path.join(cwd, "article.md");
+  const hash = () => hashDependencyTasks(cwd, [
+    { type: "readTextFile", payload: { path: file, type: "" } },
+  ]);
+  await writeFile(file, Buffer.from([255, 0, 42]));
+  const expected = await hash();
+  const cold = createIndexCache(cwd, output);
+  await cold.forTasks([])(file, "v1", () => "metadata");
+  await cold.save();
+  const warm = createIndexCache(cwd, output);
+  assert.equal(warm.digests.size, 0);
+  await warm.forTasks([])(file, "v1", () => assert.fail("unexpected parse"));
+  await rm(file);
+  assert.equal(await withDependencyCache(hash, warm.digests), expected);
+  assert.notEqual(await withDependencyCache(hash), expected);
+});
 
 test("index cache replays reads, preserves dates and detects changes and parser upgrades", async () => {
   const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-index-"));
@@ -1202,6 +1258,13 @@ export const plugin = {
       /docs v2/,
     );
     await readFile(path.join(secondOutputDirectory, CACHE_MANIFEST_PATH), "utf8");
+    const utility = path.join(componentsDirectory, "DocsOnly.server.ts");
+    const rebuild = () => buildNode({ cwd, outputDirectory: secondOutputDirectory, pluginDefinitions });
+    await writeFile(utility, "export function init() { return {}; }");
+    assert.equal((await rebuild()).routesBuilt, 1);
+    assert.equal((await rebuild()).routesBuilt, 0);
+    await rm(utility);
+    assert.equal((await rebuild()).routesBuilt, 1);
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }

@@ -79,10 +79,12 @@
     },
     {
       "path": "./plugins/sitemap/mod.ts",
+      "parallelInit": true,
       "options": { "routesOnly": true }
     },
     {
-      "path": "./plugins/stats/mod.ts"
+      "path": "./plugins/stats/mod.ts",
+      "parallelInit": true
     }
   ]
 }

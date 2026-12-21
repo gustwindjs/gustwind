@@ -18,7 +18,7 @@ import {
 } from "node:fs/promises";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
-import type { BuildWorkerEvent, Route } from "../types.ts";
+import type { BuildWorkerEvent, LoadApi, Route } from "../types.ts";
 
 const CACHE_SCHEMA_VERSION = 4;
 const CACHE_MANIFEST_PATH = path.join(".gustwind", "build-cache.json");
@@ -124,13 +124,19 @@ async function fetchCacheSourceFile(
 }
 
 const dependencyCache = new AsyncLocalStorage<{
+  digests?: ReadonlyMap<string, string>;
   hashes: Map<string, Promise<string | null>>;
   collections: WeakMap<object, string>;
 }>();
 
-function withDependencyCache<T>(build: () => Promise<T>) {
+function withDependencyCache<T>(
+  build: () => Promise<T>,
+  digests?: ReadonlyMap<string, string>,
+  indexModule?: LoadApi["indexFile"],
+) {
   return withModuleSources(() =>
-    dependencyCache.run({ hashes: new Map(), collections: new WeakMap() }, build)
+    dependencyCache.run({ hashes: new Map(), collections: new WeakMap(), digests }, build),
+    indexModule,
   );
 }
 
@@ -776,6 +782,8 @@ async function hashFile(filePath: string | null): Promise<string | null> {
     return null;
   }
 
+  const indexed = dependencyCache.getStore()?.digests?.get(filePath);
+  if (indexed) return indexed;
   try {
     return createHash("sha256")
       .update(await readFile(filePath))

@@ -1,5 +1,6 @@
 import * as path from "node:path";
-import * as pagefind from "pagefind";
+import type * as pagefind from "pagefind";
+import { getCachedIndex } from "./indexCache.ts";
 import type { Mode, Plugin, Tasks } from "../../types.ts";
 
 const optionalUiFiles = new Set([
@@ -22,7 +23,7 @@ const plugin: Plugin<PagefindPluginOptions> = {
       "${name} implements side-wide search using PageFind underneath. Make sure to integrate the results with the <PageFind> component.",
   },
   async init(
-    { cwd, options: { indexInDev, writeUiAssets = true }, outputDirectory, mode },
+    { cwd, load, options: { indexInDev, writeUiAssets = true }, outputDirectory, mode },
   ) {
     const developmentFiles = await getDevelopmentIndexFiles({
       cwd,
@@ -42,13 +43,15 @@ const plugin: Plugin<PagefindPluginOptions> = {
           })
         );
       },
-      // This triggers only in production and then a full index is needed no matter what
       finishBuild: async () => {
-        return await createPagefindWriteTasks({
-          cwd,
-          outputDirectory,
-          writeUiAssets,
-        });
+        const directory = path.resolve(cwd, outputDirectory);
+        const generate = async () => getEmittedFiles(
+          await indexPagefindDirectory(cwd, outputDirectory), writeUiAssets,
+        );
+        const files = load.indexFile
+          ? await getCachedIndex(cwd, directory, writeUiAssets, load.indexFile, generate)
+          : await generate();
+        return createPagefindWriteTasks(outputDirectory, files);
       },
     };
   },
@@ -78,20 +81,8 @@ async function getDevelopmentIndexFiles(
     : await indexEmptyPagefind();
 }
 
-async function createPagefindWriteTasks(
-  {
-    cwd,
-    outputDirectory,
-    writeUiAssets,
-  }: {
-    cwd: string;
-    outputDirectory: string;
-    writeUiAssets: boolean;
-  },
-): Promise<Tasks> {
-  const files = await indexPagefindDirectory(cwd, outputDirectory);
-
-  return getEmittedFiles(files, writeUiAssets).map(
+function createPagefindWriteTasks(outputDirectory: string, files: pagefind.IndexFile[]): Tasks {
+  return files.map(
     ({ path: file, content: data }) => ({
       type: "writeFile",
       payload: {
@@ -105,24 +96,26 @@ async function createPagefindWriteTasks(
 
 async function indexEmptyPagefind() {
   const index = await createPagefindIndex();
-  const { files } = await index.getFiles();
-
-  return files;
+  try {
+    return (await index.getFiles()).files;
+  } finally {
+    await index.deleteIndex();
+  }
 }
 
 async function indexPagefindDirectory(cwd: string, outputDirectory: string) {
   const index = await createPagefindIndex();
 
-  await index.addDirectory({
-    path: path.resolve(cwd, outputDirectory),
-  });
-
-  const { files } = await index.getFiles();
-
-  return files;
+  try {
+    await index.addDirectory({ path: path.resolve(cwd, outputDirectory) });
+    return (await index.getFiles()).files;
+  } finally {
+    await index.deleteIndex();
+  }
 }
 
 async function createPagefindIndex() {
+  const pagefind = await import("pagefind");
   const { index } = await pagefind.createIndex({});
 
   if (!index) {

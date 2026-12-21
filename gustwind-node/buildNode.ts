@@ -14,6 +14,7 @@ import {
   stopModuleBundler,
 } from "../load-adapters/node.ts";
 import { createBuildBenchmark } from "../utilities/buildBenchmark.ts";
+import { fingerprint } from "../utilities/buildCache.ts";
 import type { validateHtmlDirectory } from "../utilities/htmlValidation.ts";
 import {
   CACHE_MANIFEST_PATH,
@@ -107,11 +108,14 @@ type NormalizedBuildNodeOptions = Required<
     validateOutput: boolean;
   };
 type BuildNodeRunConfig = NormalizedBuildNodeOptions & {
+  indexCache?: ReturnType<typeof createIndexCache>;
+  pluginFingerprint: string | null;
   preservesCurrentOutput: boolean;
   previousCache?: Awaited<ReturnType<typeof readIncrementalBuildCache>>;
 };
 type BuildInputs = Awaited<ReturnType<typeof loadBuildInputs>>;
 type RunBuildTasksOptions = {
+  pluginFingerprint: string | null;
   routeOutputs: Map<string, boolean | undefined>;
   benchmark?: ReturnType<typeof createBuildBenchmark>;
   buildDiagnostics?: BuildDiagnostics;
@@ -138,7 +142,7 @@ type RunBuildTasksOptions = {
 };
 type ProcessBuildTaskOptions = Omit<
   RunBuildTasksOptions,
-  "globalDependencyTasks" | "routeConcurrency" | "tasks"
+  "globalDependencyTasks" | "routeConcurrency" | "tasks" | "pluginFingerprint"
 > & {
   expanded?: Map<string, Route>;
   routeExists?: MatchRoute["exists"];
@@ -176,7 +180,9 @@ async function buildNode(options: BuildNodeOptions): Promise<BuildNodeResult> {
 
   try {
     return config.incremental
-      ? await withDependencyCache(() => runNodeBuild(config))
+      ? await withDependencyCache(
+        () => runNodeBuild(config), config.indexCache?.digests, config.indexCache?.forTasks(),
+      )
       : await withModuleSources(() => runNodeBuild(config));
   } finally {
     await releaseBuildLock();
@@ -188,7 +194,9 @@ async function createBuildNodeRunConfig(
   options: BuildNodeOptions,
 ): Promise<BuildNodeRunConfig> {
   const collectBenchmark = shouldCollectBenchmark(options);
-  const incremental = shouldUseIncrementalBuild(options, collectBenchmark);
+  const requested = shouldUseIncrementalBuild(options, collectBenchmark);
+  const pluginFingerprint = requested ? fingerprintPlugins(options.pluginDefinitions) : null;
+  const incremental = requested && pluginFingerprint !== null;
   const cacheFrom = options.cacheFrom ?? options.outputDirectory;
   const previousCache = await readPreviousBuildCache(
     options.cwd,
@@ -196,9 +204,12 @@ async function createBuildNodeRunConfig(
     incremental,
   );
 
+  const outputDirectory = path.resolve(options.cwd, options.outputDirectory);
   return {
     ...options,
-    outputDirectory: path.resolve(options.cwd, options.outputDirectory),
+    outputDirectory,
+    indexCache: incremental ? createIndexCache(options.cwd, outputDirectory) : undefined,
+    pluginFingerprint,
     cacheFrom,
     collectBenchmark,
     incremental,
@@ -212,6 +223,32 @@ async function createBuildNodeRunConfig(
     memoizeDataSources: options.memoizeDataSources ?? false,
     validateOutput: options.validateOutput ?? false,
   };
+}
+
+// Preserve plugin and array order. Only plain JSON configuration can be
+// compared reliably across processes; never persist raw plugin options.
+function fingerprintPlugins(definitions: PluginOptions[]) {
+  if (definitions.some(({ module }) => module)) return null;
+  function canonical(value: unknown): unknown {
+    if (value === null || typeof value === "boolean" || typeof value === "string" ||
+      (typeof value === "number" && Number.isFinite(value))) return value;
+    if (value === undefined) return ["undefined"];
+    if (Array.isArray(value)) return ["array", Array.from(value, canonical)];
+    if (typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype &&
+      !Object.getOwnPropertySymbols(value).length) {
+      return Object.fromEntries(Object.keys(value).sort().map((key) =>
+        [key, canonical((value as Record<string, unknown>)[key])]
+      ));
+    }
+    throw new TypeError("Non-JSON plugin configuration");
+  }
+  try {
+    return fingerprint(JSON.stringify(definitions.map(({ path, parallelInit, options }) =>
+      [path, parallelInit === true, canonical(options ?? {})]
+    )));
+  } catch {
+    return null;
+  }
 }
 
 function shouldCollectBenchmark(options: BuildNodeOptions) {
@@ -359,19 +396,20 @@ async function prepareBuildOutputDirectory({
 }
 
 async function loadBuildInputs({
+  indexCache,
   cwd,
   incremental,
   outputDirectory,
   pluginDefinitions,
   routeConcurrency,
 }: {
+  indexCache?: BuildNodeRunConfig["indexCache"];
   cwd: string;
   incremental: boolean;
   outputDirectory: string;
   pluginDefinitions: PluginOptions[];
   routeConcurrency: number;
 }, benchmark?: ReturnType<typeof createBuildBenchmark>, buildDiagnostics?: BuildDiagnostics) {
-  const indexCache = incremental ? createIndexCache(cwd, outputDirectory) : undefined;
   const { plugins, router } = await timeBuildPhase(benchmark, "importPlugins", () =>
     importPlugins({
       cwd,
@@ -499,6 +537,7 @@ async function runCachedBuildTasks(
   const previousCache = getPreviousIncrementalCache(config);
 
   return await runBuildTasks({
+    pluginFingerprint: config.pluginFingerprint,
     benchmark,
     buildDiagnostics,
     cwd: config.cwd,
@@ -656,6 +695,7 @@ function singleRouter(plugins: BuildPlugins) {
 }
 
 async function runBuildTasks({
+  pluginFingerprint,
   routeOutputs,
   benchmark,
   buildDiagnostics,
@@ -673,13 +713,13 @@ async function runBuildTasks({
   plugins,
   tasks,
 }: RunBuildTasksOptions) {
-  const globalFingerprint = globalDependencyTasks
+  const globalFingerprint = globalDependencyTasks && pluginFingerprint
     ? await timeBuildPhase(benchmark, "globalDependencyHash", async () => {
       const dependencies = await hashNormalizedDependencyTasks(cwd, globalDependencyTasks);
       const assets = await Promise.all(plugins.flatMap(({ api }) =>
         api.assetFingerprint ? [api.assetFingerprint()] : []
       ));
-      return dependencies && assets.length ? JSON.stringify([dependencies, assets]) : dependencies;
+      return dependencies && fingerprint(JSON.stringify([pluginFingerprint, dependencies, assets]));
     })
     : null;
   let cacheHits = 0;
@@ -692,6 +732,20 @@ async function runBuildTasks({
   const routeExists = owner?.api.routeExists
     ? (url: string) => owner.api.routeExists?.(url, owner.context)
     : undefined;
+  // A new component or optional utility is absent from the previous task log.
+  const layoutKeys = new Map<string, string>();
+  function layoutFingerprint(layout: string) {
+    const graph = rendererDependencyInfo?.componentGraph;
+    if (!globalFingerprint || !graph?.[layout]) return globalFingerprint;
+    const known = layoutKeys.get(layout);
+    if (known) return known;
+    const names = [layout, ...graph[layout].transitiveDependencies];
+    const key = fingerprint(JSON.stringify([
+      globalFingerprint, names.map((name) => [name, Boolean(graph[name]?.utilitiesPath)]),
+    ]));
+    layoutKeys.set(layout, key);
+    return key;
+  }
 
   await runWithConcurrency(tasks, routeConcurrency, async (task) => {
     // Shared data-source promises may log reads on a different route.
@@ -699,13 +753,14 @@ async function runBuildTasks({
       globalFingerprint && !buildDiagnostics?.dataSourceCache &&
       owner?.api.canReuseBeforeMatch?.(task.payload.url, owner.context),
     );
+    const layoutKey = layoutFingerprint(task.payload.route.layout);
     const result = await processBuildTask({
       routeOutputs,
       benchmark,
       buildDiagnostics,
       cwd,
       expanded,
-      globalFingerprint: reuseBeforeMatch ? `expanded:${globalFingerprint}` : globalFingerprint,
+      globalFingerprint: reuseBeforeMatch ? `expanded:${layoutKey}` : layoutKey,
       reuseBeforeMatch,
       incrementalCache,
       incrementalCacheEnabled,
