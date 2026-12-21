@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import {
   createSend,
@@ -10,7 +13,7 @@ import {
 import type { PluginDefinition } from "./pluginsCore.ts";
 import type { Plugin, PluginOptions } from "../types.ts";
 import { initRender } from "../render-runtime/mod.ts";
-import { initNodeRender } from "../gustwind-node/mod.ts";
+import { buildNode, initNodeRender } from "../gustwind-node/mod.ts";
 import { initLoadApi } from "../load-adapters/node.ts";
 
 function configured(modules: Plugin[], parallelInit = false) {
@@ -19,6 +22,139 @@ function configured(modules: Plugin[], parallelInit = false) {
     pluginDefinitions: modules.map((module) => ({ module, options: {}, parallelInit })),
   });
 }
+
+function fixture(name: string, init: Plugin["init"], dependsOn: string[] = []): Plugin {
+  return { meta: { name, description: name, dependsOn }, init };
+}
+
+test("route conflicts identify the URL and both providers during discovery and matching", async () => {
+  const route = { layout: "Page" };
+  const routers = ["one", "two"].map((name) => fixture(name, () => ({
+    getAllRoutes: () => ({ routes: { [name === "one" ? "docs" : "/docs/"]: route }, tasks: [] }),
+    matchRoute: async () => route,
+  })));
+  const { router } = await configured(routers);
+  await assert.rejects(router.getAllRoutes(), /collision.*\/docs.*two.*one/);
+  await assert.rejects(router.matchRoute("/dynamic"), /collision.*\/dynamic.*two.*one/);
+  await assert.rejects(initRender(routers.map((plugin) => [plugin, {}])), /collision.*\/docs.*one.*two/);
+  const mixed = await configured([
+    fixture("static", () => ({ getAllRoutes: () => ({ routes: { docs: route }, tasks: [] }) })),
+    fixture("dynamic", () => ({ matchRoute: async () => route })),
+  ]);
+  await mixed.router.getAllRoutes();
+  await assert.rejects(mixed.router.matchRoute("/docs/"), /collision.*docs.*static.*dynamic/);
+});
+
+test("each renderer hook has one owner; async and sync providers can differ", async () => {
+  for (const hook of ["renderComponent", "renderComponentSync", "renderLayout"]) {
+    const calls: string[] = [];
+    const providers = ["one", "two"].map((name) => fixture(name, () => ({
+      [hook]: () => "markup", cleanUp() { calls.push(name); },
+    })));
+    await assert.rejects(configured(providers), new RegExp(`${hook}.*two.*one`));
+    assert.deepEqual(calls.sort(), ["one", "two"]);
+  }
+  const { plugins } = await configured([
+    fixture("sync", () => ({ renderComponentSync: () => "sync" })),
+    fixture("async", () => ({ renderComponent: async () => "async" })),
+    fixture("caller", ({ renderComponent, renderComponentSync }) => ({
+      async prepareBuild() {
+        assert.equal(await renderComponent({}), "async");
+        assert.equal(renderComponentSync({}), "sync");
+      },
+    })),
+  ]);
+  await preparePlugins(plugins);
+});
+
+test("partial initialization waits for successful siblings before rollback", async () => {
+  const primary = new Error("init failed");
+  for (const mode of ["serial", "parallel", "ssr"]) {
+    const events: string[] = [];
+    const modules = [
+      fixture("base", () => ({ cleanUp() { events.push("base"); } })),
+      fixture("child", async () => {
+        await new Promise((resolve) => setImmediate(resolve));
+        events.push("ready");
+        return { cleanUp() { events.push("child"); } };
+      }, ["base"]),
+      fixture("failure", () => { throw primary; }),
+    ];
+    await assert.rejects(mode === "ssr"
+      ? initRender(modules.map((plugin) => [plugin, {}]))
+      : configured(modules, mode === "parallel"), (error) => error === primary);
+    assert.deepEqual(events, ["ready", "child", "base"]);
+  }
+});
+
+test("build rollback drains concurrent hooks, preserves the cause and continues cleanup", async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "gustwind-cleanup-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const primary = new Error("prepare failed");
+  const log = t.mock.method(console, "error", () => {});
+  const events: string[] = [];
+  const modules = [
+    fixture("base", () => ({ cleanUp() { events.push("base"); } })),
+    fixture("child", () => ({
+      async prepareBuild() {
+        await new Promise((resolve) => setImmediate(resolve));
+        events.push("prepared");
+      },
+      async cleanUp() { events.push("child"); throw new Error("cleanup failed"); },
+    }), ["base"]),
+    fixture("failure", () => ({ prepareBuild() { throw primary; } }), ["base"]),
+  ];
+  await assert.rejects(buildNode({
+    cwd, outputDirectory: "dist", incremental: false,
+    pluginDefinitions: modules.map((module) => ({ module, options: {} })),
+  }), (error) => error === primary);
+  assert.deepEqual(events, ["prepared", "child", "base"]);
+  assert.equal(log.mock.callCount(), 1);
+  const report = log.mock.calls[0].arguments[1] as AggregateError;
+  assert.match(report.errors[0].message, /child/);
+});
+
+test("builds clean up once after render, afterWrite or cleanup failures", async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "gustwind-lifecycle-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  for (const phase of ["render", "afterWrite", "cleanup", "success"]) {
+    const events: string[] = [];
+    const primary = new Error(phase);
+    const route = { layout: "Page" };
+    const modules = [
+      fixture("router", () => ({
+        getAllRoutes: () => ({ routes: { "/": route }, tasks: [] }),
+        matchRoute: async () => route,
+        cleanUp() { events.push("router"); },
+      })),
+      fixture("renderer", () => ({
+        renderLayout() {
+          if (phase === "render") throw primary;
+          return "<html><body>ok</body></html>";
+        },
+        afterWrite() {
+          if (phase === "afterWrite") throw primary;
+        },
+        cleanUp({ routes }) {
+          assert.equal(routes["/"].layout, "Page");
+          events.push("renderer");
+          if (phase === "cleanup") throw primary;
+        },
+      }), ["router"]),
+    ];
+    const build = buildNode({
+      cwd, outputDirectory: "dist", incremental: false,
+      pluginDefinitions: modules.map((module) => ({ module, options: {} })),
+    });
+    if (phase === "success") await build;
+    else if (phase === "cleanup") {
+      await assert.rejects(build, (error) =>
+        error instanceof AggregateError && error.errors[0].cause === primary
+      );
+    } else await assert.rejects(build, (error) => error === primary);
+    assert.deepEqual(events, ["renderer", "router"]);
+  }
+});
 
 test("build and render entry points reject invalid graphs before init", async () => {
   const started: string[] = [];

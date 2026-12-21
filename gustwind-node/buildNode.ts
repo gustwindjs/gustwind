@@ -4,6 +4,7 @@ import { performance } from "node:perf_hooks";
 import {
   applyPlugins,
   cleanUpPlugins,
+  failPlugins,
   createSend,
   finishPlugins,
   importPlugins,
@@ -33,7 +34,7 @@ import {
 import { isDebugEnabled } from "../utilities/runtime.ts";
 import { runWithTaskLog } from "../utilities/taskLogContext.ts";
 import { withModuleSources } from "../utilities/moduleSource.ts";
-import { runWithConcurrency } from "../utilities/concurrency.ts";
+import { drainAll, runWithConcurrency } from "../utilities/concurrency.ts";
 import type {
   BuildDiagnostics,
   MatchRoute,
@@ -191,7 +192,10 @@ async function buildNode(options: BuildNodeOptions): Promise<BuildNodeResult> {
   let result: BuildNodeResult;
   const run = () => {
     started = performance.now();
-    return runNodeBuild(config);
+    const active: ActivePlugins = { plugins: [], routes: {} };
+    return runNodeBuild(config, active).catch((error) =>
+      failPlugins(active.plugins, error, active.routes)
+    );
   };
   let cleanup: number;
 
@@ -313,12 +317,15 @@ function preservesCurrentOutput(
   );
 }
 
+type ActivePlugins = { plugins: BuildPlugins; routes: Record<string, Route> };
+
 async function runNodeBuild(
   config: BuildNodeRunConfig,
+  active: ActivePlugins,
 ): Promise<BuildNodeResult> {
   const benchmark = await prepareNodeBuild(config);
   const buildDiagnostics = createBuildDiagnostics(config, benchmark);
-  const buildInputs = await loadBuildInputs(config, benchmark, buildDiagnostics);
+  const buildInputs = await loadBuildInputs(config, active, benchmark, buildDiagnostics);
   const nextIncrementalCacheRoutes: Record<
     string,
     IncrementalBuildRouteCacheEntry
@@ -425,7 +432,7 @@ async function loadBuildInputs({
   outputDirectory: string;
   pluginDefinitions: PluginOptions[];
   routeConcurrency: number;
-}, benchmark?: ReturnType<typeof createBuildBenchmark>, buildDiagnostics?: BuildDiagnostics) {
+}, active: ActivePlugins, benchmark?: ReturnType<typeof createBuildBenchmark>, buildDiagnostics?: BuildDiagnostics) {
   if (incremental && pluginFingerprint) {
     const locks = await hashDependencyTasks(cwd, [
       ...packageDependencyTasks(),
@@ -452,6 +459,7 @@ async function loadBuildInputs({
       mode: "production",
     })
   );
+  active.plugins = plugins;
   const prepareTasks = await timeBuildPhase(benchmark, "preparePlugins", () =>
     preparePlugins(plugins)
   );
@@ -468,6 +476,7 @@ async function loadBuildInputs({
   if (!routes) {
     throw new Error("No routes found");
   }
+  active.routes = routes;
 
   const routeOutputs = new Map<string, boolean | undefined>();
   if (!incremental) {
@@ -753,8 +762,8 @@ async function runBuildTasks({
   const globalFingerprint = globalDependencyTasks && pluginFingerprint
     ? await timeBuildPhase(benchmark, "globalDependencyHash", async () => {
       const dependencies = await hashNormalizedDependencyTasks(cwd, globalDependencyTasks);
-      const assets = await Promise.all(plugins.flatMap(({ api }) =>
-        api.assetFingerprint ? [api.assetFingerprint()] : []
+      const assets = await drainAll(plugins.flatMap(({ api }) =>
+        api.assetFingerprint ? [Promise.resolve().then(() => api.assetFingerprint!())] : []
       ));
       return dependencies && fingerprint(JSON.stringify([pluginFingerprint, dependencies, assets]));
     })

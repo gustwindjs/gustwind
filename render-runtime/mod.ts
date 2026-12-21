@@ -1,6 +1,6 @@
 import {
-  applyMatchRoutes,
   applyPlugins,
+  failPlugins,
   importPlugins,
   initializeRenderPlugins,
   preparePlugins,
@@ -70,8 +70,8 @@ async function createRender(
     outputDirectory,
     mode: "production",
   });
-  const prepareTasks = await preparePlugins(plugins);
-  const { routes, tasks: initialTasks } = await router.getAllRoutes();
+  const prepareTasks = await preparePlugins(plugins).catch((error) => failPlugins(plugins, error));
+  const { tasks: initialTasks } = await router.getAllRoutes().catch((error) => failPlugins(plugins, error));
   const startupTasks = prepareTasks.concat(initialTasks);
 
   return async function render(
@@ -86,9 +86,7 @@ async function createRender(
         url: pathname,
         route: matched,
         initialContext,
-        matchRoute(url: string) {
-          return applyMatchRoutes({ plugins, url });
-        },
+        matchRoute: router.matchRoute,
       });
 
       return { markup, tasks: startupTasks.concat(routeTasks) };

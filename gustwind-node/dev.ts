@@ -7,9 +7,9 @@ import { readFile } from "node:fs/promises";
 import { once } from "node:events";
 import * as path from "node:path";
 import {
-  applyMatchRoutes,
   applyPlugins,
   cleanUpPlugins,
+  failPlugins,
   finishPlugins,
   importPlugins,
   preparePlugins,
@@ -65,36 +65,34 @@ async function startDevServer(options: DevServerOptions): Promise<DevServer> {
   const httpServer = createDevHttpServer({
     getRequestHandler: () => requestHandler,
   });
-  const vite = await createDevViteServer({
-    cwd,
-    host,
-    httpServer,
-    pluginDefinitions,
-    state,
-    watchedPaths,
-  });
-
-  await watchTasks(vite, watchedPaths, state.runtime.initialTasks);
-  await addWatchPaths(vite, watchedPaths, watchPaths);
-  // Chokidar's add() returns before its initial scan finishes. Vite may
-  // already have emitted ready; only wait on watchers known to be starting.
-  const watcher = vite.watcher;
-  if ("_readyEmitted" in watcher && watcher._readyEmitted === false) {
-    await once(watcher, "ready");
+  let vite: ViteDevServer | undefined;
+  try {
+    vite = await createDevViteServer({ cwd, host, httpServer, pluginDefinitions, state, watchedPaths });
+    await watchTasks(vite, watchedPaths, state.runtime.initialTasks);
+    await addWatchPaths(vite, watchedPaths, watchPaths);
+    // Chokidar's add() returns before its initial scan finishes. Vite may
+    // already have emitted ready; only wait on watchers known to be starting.
+    const watcher = vite.watcher;
+    if ("_readyEmitted" in watcher && watcher._readyEmitted === false) {
+      await once(watcher, "ready");
+    }
+    registerDevMiddleware({ reqState: state, vite, watchedPaths });
+    requestHandler = vite.middlewares;
+    await listenHttpServer({ host, httpServer, port });
+  } catch (error) {
+    state.closed = true;
+    await vite?.close().catch((cause) => console.error("Failed to close Vite", cause));
+    await stopModuleBundler().catch((cause) => console.error("Failed to stop bundler", cause));
+    return failPlugins(state.runtime.plugins, error, state.runtime.routes);
   }
-
-  registerDevMiddleware({ reqState: state, vite, watchedPaths });
-
-  requestHandler = vite.middlewares;
-
-  await listenHttpServer({ host, httpServer, port });
+  const server = vite;
   const address = httpServer.address();
   const listeningPort =
     typeof address === "object" && address ? address.port : port;
 
   return {
     async close() {
-      await closeDevServer({ httpServer, state, vite });
+      await closeDevServer({ httpServer, state, vite: server });
     },
     port: listeningPort,
     url: `http://${host}:${listeningPort}/`,
@@ -192,10 +190,16 @@ async function closeDevServer(
 
   state.closed = true;
   await state.reloadPromise;
-  await cleanUpPlugins(state.runtime.plugins, state.runtime.routes);
-  await stopModuleBundler();
-  await vite.close();
-  await closeHttpServer(httpServer);
+  const failures: unknown[] = [];
+  for (const close of [
+    () => cleanUpPlugins(state.runtime.plugins, state.runtime.routes),
+    stopModuleBundler,
+    () => vite.close(),
+    () => closeHttpServer(httpServer),
+  ]) {
+    try { await close(); } catch (error) { failures.push(error); }
+  }
+  if (failures.length) throw new AggregateError(failures, "Development server shutdown failed");
 }
 
 function closeHttpServer(httpServer: DevHttpServer) {
@@ -356,9 +360,7 @@ async function handleRouteRequest({
     plugins: state.plugins,
     url: pathname,
     route: matchedRoute,
-    matchRoute(url: string) {
-      return applyMatchRoutes({ plugins: state.plugins, url });
-    },
+    matchRoute: state.router.matchRoute,
   });
 
   state.pathFs = await evaluateTasks(tasks);
@@ -455,9 +457,9 @@ async function loadRuntime({
     mode: "development",
     outputDirectory: "",
   });
-  const prepareTasks = await preparePlugins(plugins);
-  const { routes, tasks } = await router.getAllRoutes();
-  const pathFs = await evaluateTasks(prepareTasks);
+  const prepareTasks = await preparePlugins(plugins).catch((error) => failPlugins(plugins, error));
+  const { routes, tasks } = await router.getAllRoutes().catch((error) => failPlugins(plugins, error));
+  const pathFs = await evaluateTasks(prepareTasks).catch((error) => failPlugins(plugins, error, routes));
 
   return {
     initialTasks: prepareTasks.concat(tasks),
@@ -531,7 +533,9 @@ function createRuntimeReloadPlugin({
 
         try {
           const nextState = await loadRuntime();
-          await watchTasks(server, watchedPaths, nextState.initialTasks);
+          await watchTasks(server, watchedPaths, nextState.initialTasks).catch((error) =>
+            failPlugins(nextState.plugins, error, nextState.routes)
+          );
           const previousState = getState();
           setState(nextState);
           await cleanUpPlugins(previousState.plugins, previousState.routes);

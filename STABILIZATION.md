@@ -53,8 +53,9 @@ or link to it. Product decisions below are proposals until agreed.
   cover required and optional dependencies, cycles, duplicate names, concurrent
   broadcasts and ordered replies. `gustwind-utilities/plugins_test.ts` covers
   serial and parallel initialization, SSR, and transitive `afterWrite` ordering.
-  Remaining: route collisions, renderer precedence, task ordering, cleanup
-  after failures, typed built-in options, messages and replies, and an external
+  [Route and cleanup tests](gustwind-utilities/plugins_test.ts) cover duplicate
+  URLs, one provider per render hook and reverse dependency cleanup on failure.
+  Remaining: task ordering, typed built-in options, messages and replies, and an external
   plugin built from the published declarations and guide alone.
 - [ ] **S07 — Specify HTMLisp.** Document expression scope, props, children,
   slots, iteration, conditionals, utility arguments, escaping, trusted HTML

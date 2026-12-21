@@ -3,6 +3,7 @@ export {
   applyPlugins,
   cleanUpPlugins,
   createSend,
+  failPlugins,
   finishPlugins,
   importPlugin,
   importPlugins,

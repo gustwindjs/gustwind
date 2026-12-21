@@ -1,3 +1,13 @@
+// Preserve the first rejection, but let siblings finish using shared resources.
+async function drainAll<T>(work: Promise<T>[]) {
+  try {
+    return await Promise.all(work);
+  } catch (error) {
+    await Promise.allSettled(work);
+    throw error;
+  }
+}
+
 async function mapWithConcurrency<T, R>(
   items: T[],
   concurrency: number,
@@ -7,12 +17,17 @@ async function mapWithConcurrency<T, R>(
   const results = new Array<R>(items.length);
   let nextIndex = 0;
 
-  await Promise.all(
+  await drainAll(
     Array.from({ length: workerCount }, async () => {
       while (nextIndex < items.length) {
         const index = nextIndex++;
 
-        results[index] = await fn(items[index], index);
+        try {
+          results[index] = await fn(items[index], index);
+        } catch (error) {
+          nextIndex = items.length;
+          throw error;
+        }
       }
     }),
   );
@@ -28,4 +43,4 @@ async function runWithConcurrency<T>(
   await mapWithConcurrency(items, concurrency, fn);
 }
 
-export { mapWithConcurrency, runWithConcurrency };
+export { drainAll, mapWithConcurrency, runWithConcurrency };

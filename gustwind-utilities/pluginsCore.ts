@@ -15,6 +15,7 @@ import type {
   Tasks,
 } from "../types.ts";
 import { isDebugEnabled } from "../utilities/runtime.ts";
+import { drainAll } from "../utilities/concurrency.ts";
 
 const DEBUG = isDebugEnabled();
 
@@ -64,8 +65,8 @@ async function importPlugins({
     () => router.matchRoute,
   );
 
-  initialTasks = initialTasks.concat(
-    await loadConfiguredPlugins({
+  try {
+    initialTasks = initialTasks.concat(await loadConfiguredPlugins({
       cwd,
       initLoadApi,
       loadedPluginDefinitions,
@@ -74,15 +75,18 @@ async function importPlugins({
       pluginDefinitions,
       renderComponent,
       renderComponentSync,
-    }),
-  );
-
-  await applyOnTasksRegistered({
-    plugins: loadedPluginDefinitions,
-    tasks: initialTasks,
-  });
-
-  await sendMessages(loadedPluginDefinitions);
+    }));
+    for (const hook of ["renderLayout", "renderComponent", "renderComponentSync"] as const) {
+      const providers = loadedPluginDefinitions.filter(({ api }) => api[hook]);
+      if (providers.length > 1) {
+        throw new Error(`Multiple providers for ${hook}: ${providers.map(({ meta }) => meta.name).join(", ")}`);
+      }
+    }
+    await applyOnTasksRegistered({ plugins: loadedPluginDefinitions, tasks: initialTasks });
+    await sendMessages(loadedPluginDefinitions);
+  } catch (error) {
+    return failPlugins(loadedPluginDefinitions, error);
+  }
 
   // The idea is to proxy routes from all routers so you can use multiple
   // routers or route definitions to aggregate everything together.
@@ -140,7 +144,7 @@ async function loadConfiguredPlugins({
   const configured = [...loadedPluginDefinitions];
   for (const group of groups) {
     // Keep registration and task order independent of completion order.
-    for (const { plugin, tasks } of await initializeGroup(group)) {
+    for (const { plugin, tasks } of await initializeGroup(group, loadedPluginDefinitions)) {
       for (const task of plugin.moduleTasks ?? []) tasksToRun.push(task);
       for (const task of tasks) tasksToRun.push(task);
       addPluginDefinition(loadedPluginDefinitions, plugin);
@@ -197,10 +201,15 @@ export async function initializeRenderPlugins(
     initialize: () => importPlugin({ ...services, pluginModule, options, mode: "production" }),
   }));
   validatePlugins(group);
-  return initializeGroup(group);
+  const initialized: PluginDefinition[] = [];
+  try {
+    return await initializeGroup(group, initialized);
+  } catch (error) {
+    return failPlugins(initialized, error);
+  }
 }
 
-async function initializeGroup(group: PluginInitializer[]) {
+async function initializeGroup(group: PluginInitializer[], initialized: PluginDefinition[]) {
   if (group.length === 1) return [await group[0].initialize()];
   const pending = new Map<PluginInitializer, Promise<LoadedPlugin>>();
   // Schedule in dependency order, waiting only for each plugin's prerequisites.
@@ -212,7 +221,15 @@ async function initializeGroup(group: PluginInitializer[]) {
       pending.set(entry, ready.then(() => entry.initialize()));
     }
   }
-  return Promise.all(group.map((entry) => pending.get(entry)!));
+  const work = group.map((entry) => pending.get(entry)!);
+  try {
+    return await Promise.all(work);
+  } catch (error) {
+    for (const result of await Promise.allSettled(work)) {
+      if (result.status === "fulfilled") initialized.push(result.value.plugin);
+    }
+    throw error;
+  }
 }
 
 function addInitialImportedPlugins(
@@ -284,20 +301,25 @@ function addPluginDefinition(
 }
 
 function createPluginRouter(plugins: PluginDefinition[]): PluginRouter {
+  const multiple = plugins.filter(({ api }) => api.getAllRoutes || api.matchRoute).length > 1;
+  let owners: Map<string, string> | undefined;
   return {
-    // Last definition wins
-    getAllRoutes(options?: {
+    async getAllRoutes(options?: {
       buildDiagnostics?: BuildDiagnostics;
       routeConcurrency?: number;
     }) {
-      return applyGetAllRoutes({ plugins, options });
+      const discovered = new Map<string, string>();
+      const result = await applyGetAllRoutes({ plugins, options, owners: discovered });
+      if (multiple) owners = discovered;
+      return result;
     },
-    // First match wins
     matchRoute(
       url: string,
       buildDiagnostics?: BuildDiagnostics,
     ): Promise<Route | undefined> {
-      return applyMatchRoutes({ buildDiagnostics, plugins, url });
+      return applyMatchRoutes({
+        buildDiagnostics, plugins, url, declaredBy: owners?.get(routeKey(url)),
+      });
     },
   };
 }
@@ -432,17 +454,29 @@ async function finishPlugins(
   });
 }
 
-async function cleanUpPlugins(plugins: PluginDefinition[], routes: Routes) {
-  const cleanUps = plugins
-    .map(({ api, context }) => [api.cleanUp, context])
-    .filter(Boolean);
+const cleaned = new WeakSet<PluginDefinition>();
 
-  for await (const [cleanUp, pluginContext] of cleanUps) {
-    if (cleanUp) {
-      // @ts-expect-error It's not clear how to type context
-      await cleanUp({ routes, pluginContext });
+async function cleanUpPlugins(plugins: PluginDefinition[], routes: Routes) {
+  const failures: Error[] = [];
+  for (const plugin of getDependencyLayers(plugins).flat().reverse()) {
+    if (!plugin.api.cleanUp || cleaned.has(plugin)) continue;
+    cleaned.add(plugin);
+    try {
+      await plugin.api.cleanUp({ routes, pluginContext: plugin.context });
+    } catch (cause) {
+      failures.push(new Error(`Cleanup failed for plugin "${plugin.meta.name}"`, { cause }));
     }
   }
+  if (failures.length) throw new AggregateError(failures, "Plugin cleanup failed");
+}
+
+async function failPlugins(plugins: PluginDefinition[], error: unknown, routes: Routes = {}): Promise<never> {
+  try {
+    await cleanUpPlugins(plugins, routes);
+  } catch (cleanupError) {
+    console.error("Additional error during plugin cleanup", cleanupError);
+  }
+  throw error;
 }
 
 async function applyPlugins({
@@ -507,20 +541,24 @@ async function applyPlugins({
 async function applyGetAllRoutes({
   plugins,
   options,
+  owners,
 }: {
   plugins: PluginDefinition[];
   options?: { buildDiagnostics?: BuildDiagnostics; routeConcurrency?: number };
+  owners: Map<string, string>;
 }) {
-  const getAllRoutes = plugins
-    .map(({ api, context }) => api.getAllRoutes && [api.getAllRoutes, context])
-    .filter(Boolean);
   let allRoutes: Record<string, Route> = {};
   let allTasks: Tasks = [];
 
-  // @ts-expect-error Figure out the right type for this
-  for await (const [routeGetter, pluginContext] of getAllRoutes) {
-    const { routes, tasks } = await routeGetter({ ...options, pluginContext });
-
+  for (const { api, context, meta } of plugins) {
+    if (!api.getAllRoutes) continue;
+    const { routes, tasks } = await api.getAllRoutes({ ...options, pluginContext: context });
+    for (const key of Object.keys(routes)) {
+      const url = routeKey(key);
+      const owner = owners.get(url);
+      if (owner !== undefined) throw routeCollision(url, owner, meta.name);
+      owners.set(url, meta.name);
+    }
     allRoutes = { ...allRoutes, ...routes };
     allTasks = allTasks.concat(tasks);
   }
@@ -528,30 +566,39 @@ async function applyGetAllRoutes({
   return { routes: allRoutes, tasks: allTasks };
 }
 
+function routeKey(url: string) {
+  return "/" + url.replace(/^\/+|\/+$/g, "");
+}
+
+function routeCollision(url: string, first: string, second: string) {
+  return new Error(`Route collision at "${url}" between plugins "${first}" and "${second}"`);
+}
+
 async function applyMatchRoutes({
   buildDiagnostics,
   plugins,
   url,
+  declaredBy,
 }: {
   buildDiagnostics?: BuildDiagnostics;
   plugins: PluginDefinition[];
   url: string;
+  declaredBy?: string;
 }) {
-  const matchRoutes = plugins
-    .map(({ api, context }) => api.matchRoute && [api.matchRoute, context])
-    .filter(Boolean);
-
-  // @ts-expect-error Figure out the right type for this
-  for await (const [matchRoute, pluginContext] of matchRoutes) {
-    const matchedRoute = matchRoute &&
-      await matchRoute(url, pluginContext, buildDiagnostics);
-
-    if (matchedRoute) {
-      return matchedRoute;
+  let match: Route | undefined;
+  let owner: string | undefined;
+  for (const { api, context, meta } of plugins) {
+    if (!api.matchRoute) continue;
+    const route = await api.matchRoute(url, context, buildDiagnostics);
+    if (!route) continue;
+    if (declaredBy !== undefined && declaredBy !== meta.name) {
+      throw routeCollision(url, declaredBy, meta.name);
     }
+    if (owner !== undefined) throw routeCollision(url, owner, meta.name);
+    owner = meta.name;
+    match = route;
   }
-
-  return false;
+  return match;
 }
 
 async function applyPrepareContext({
@@ -634,30 +681,12 @@ async function applyRenderComponents({
   plugins: PluginDefinition[];
   matchRoute: MatchRoute;
 }) {
-  const renders = plugins
-    .map(
-      ({ api, context }) =>
-        api.renderComponent && [api.renderComponent, context],
-    )
-    .filter(Boolean);
-  let markup = "";
-
-  // In the current design, we pick only the markup of the last renderer.
-  // TODO: Does it even make sense to have multiple renderers in the system?
-  // @ts-expect-error Figure out the right type for this
-  for await (const [renderComponent, pluginContext] of renders) {
-    markup = await renderComponent({
-      buildDiagnostics,
-      componentName,
-      htmlInput,
-      context,
-      props,
-      matchRoute,
-      pluginContext,
-    });
-  }
-
-  return markup;
+  const provider = plugins.find(({ api }) => api.renderComponent);
+  if (!provider?.api.renderComponent) return "";
+  return provider.api.renderComponent({
+    buildDiagnostics, componentName, htmlInput, context: context ?? {}, props: props ?? {},
+    matchRoute, pluginContext: provider.context,
+  });
 }
 
 function applyRenderComponentsSync({
@@ -677,30 +706,12 @@ function applyRenderComponentsSync({
   plugins: PluginDefinition[];
   matchRoute: MatchRoute;
 }) {
-  const renders = plugins
-    .map(
-      ({ api, context }) =>
-        api.renderComponent && [api.renderComponentSync, context],
-    )
-    .filter(Boolean);
-  let markup = "";
-
-  // In the current design, we pick only the markup of the last renderer.
-  // TODO: Does it even make sense to have multiple renderers in the system?
-  // @ts-expect-error Figure out the right type for this
-  for (const [renderComponent, pluginContext] of renders) {
-    markup = renderComponent({
-      buildDiagnostics,
-      componentName,
-      htmlInput,
-      context,
-      props,
-      matchRoute,
-      pluginContext,
-    });
-  }
-
-  return markup;
+  const provider = plugins.find(({ api }) => api.renderComponentSync);
+  if (!provider?.api.renderComponentSync) return "";
+  return provider.api.renderComponentSync({
+    buildDiagnostics, componentName, htmlInput, context: context ?? {}, props: props ?? {},
+    matchRoute, pluginContext: provider.context,
+  });
 }
 
 async function applyRenderLayouts({
@@ -720,27 +731,11 @@ async function applyRenderLayouts({
   url: string;
   matchRoute: MatchRoute;
 }) {
-  const renders = plugins
-    .map(({ api, context }) => api.renderLayout && [api.renderLayout, context])
-    .filter(Boolean);
-  let markup = "";
-
-  // In the current design, we pick only the markup of the last renderer.
-  // TODO: Does it even make sense to have multiple renderers in the system?
-  // @ts-expect-error Figure out the right type for this
-  for await (const [renderLayout, pluginContext] of renders) {
-    markup = await renderLayout({
-      buildDiagnostics,
-      context,
-      route,
-      send,
-      url,
-      matchRoute,
-      pluginContext,
-    });
-  }
-
-  return markup;
+  const provider = plugins.find(({ api }) => api.renderLayout);
+  if (!provider?.api.renderLayout) return "";
+  return provider.api.renderLayout({
+    buildDiagnostics, context, route, send, url, matchRoute, pluginContext: provider.context,
+  });
 }
 
 async function applyOnTasksRegistered({
@@ -820,7 +815,7 @@ async function sendToAllPlugins({
 }) {
   DEBUG && console.log("Send to all", message);
 
-  const messageResults = await Promise.all(
+  const messageResults = await drainAll(
     plugins.map((plugin) => notifyPlugin(plugin, message, send)),
   );
   const sends = messageResults.flatMap((reply) => reply?.send ?? []);
@@ -869,9 +864,9 @@ async function relayBroadcastMessages({
   plugins: PluginDefinition[];
   messages: Parameters<Send>[1][];
 }) {
-  await Promise.all(
+  await drainAll(
     messages.map((message) =>
-      Promise.all(plugins.map((plugin) => relayMessage(plugin, message))),
+      drainAll(plugins.map((plugin) => relayMessage(plugin, message))),
     ),
   );
 }
@@ -977,7 +972,7 @@ async function runLifecycleHooksInDependencyLayers<T>({
 
   // A plugin without this hook can still link two transitive dependencies.
   for (const layer of getDependencyLayers(plugins)) {
-    const layerTasks = await Promise.all(
+    const layerTasks = await drainAll(
       layer.map(async (plugin) => {
         const hook = getHook(plugin);
 
@@ -1036,6 +1031,7 @@ export {
   applyPlugins,
   cleanUpPlugins,
   createSend,
+  failPlugins,
   finishPlugins,
   importPlugin,
   importPlugins,

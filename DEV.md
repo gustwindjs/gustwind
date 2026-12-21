@@ -93,6 +93,28 @@ broadcast; other handlers already running may still finish.
 plugins and update references. Broadcast consumers that relied on flattened
 arrays should flatten their own results explicitly.
 
+### Routes, rendering and cleanup
+
+Each URL has one owner. During discovery `docs`, `/docs` and `/docs/` count
+as the same route. A second declaration fails with the URL and provider names.
+For dynamic matching, each router gets a chance to match the request. Return
+`undefined` for URLs outside your router; two matches are an error.
+
+Each of `renderLayout`, `renderComponent` and `renderComponentSync` can have
+one provider. Different plugins can own different hooks. To transform existing
+markup, use `afterEachRender` instead of registering another layout renderer.
+
+After a build, including a failed build, Gustwind awaits each initialized
+plugin's `cleanUp({ routes, pluginContext })` once, with dependents before
+their dependencies. `routes` is empty if discovery failed. Failed startup
+also releases initialized plugins in development and SSR. A plugin that
+throws before its own initialization finishes must release its partial
+resources itself. A request failure does not dispose a shared live runtime.
+
+Cleanup continues if a hook fails. Without a prior failure, cleanup errors
+reject the operation as an `AggregateError`. During recovery, Gustwind logs
+the cleanup errors separately and rethrows the original failure.
+
 ## Installed package checks
 
 Run `npm run test:installed` after changing package metadata, exports or
