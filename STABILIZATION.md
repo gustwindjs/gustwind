@@ -68,11 +68,11 @@ or link to it. Product decisions below are proposals until agreed.
 
 ## Build and development reliability
 
-- [ ] **S08 — Compare incremental builds with clean builds.** Run reproducible,
-  seeded sequences of additions, edits, renames, deletions, configuration and
-  dependency changes. Compare all published paths and bytes, including search,
-  CSS, scripts and images. Document normalization for variable timestamps and
-  cache-only metadata. Report the seed, edit history and first differing file.
+- [x] **S08 — Compare incremental builds with clean builds.** The
+  [differential test](gustwind-node/equivalence_test.ts) passed seeds 182,
+  42 and 2026. Each run compares cold, warm and 11 edited output trees,
+  including search, images, scripts and CSS. The quality gate runs seed 182.
+  [Reproduction and normalization](DEV.md#comparing-clean-and-incremental-builds).
 - [ ] **S09 — Test recovery and ownership.** Exercise damaged and missing
   caches, interrupted writes, overlapping builds, plugin removal and stale
   remote outputs. Confirm recovery converges to clean output, unrelated files

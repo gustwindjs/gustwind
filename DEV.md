@@ -9,6 +9,21 @@ To test the CLI locally, use `node ./gustwind-node/cli.ts` with the appropriate 
 
 Generated HTML validation is available through `gustwind-node --validate --input ./build`, and `gustwind-node --build --validate` validates build output directly. The project-level shortcuts are `npm run validate:html` and `npm run build:node:check`.
 
+## Comparing clean and incremental builds
+
+`node --test gustwind-node/equivalence_test.ts` runs in the quality gate with
+seed 182. Set `GUSTWIND_TEST_SEED` to another integer to shuffle the edits.
+Failures include the seed, edit history and first missing or differing file.
+Each step builds the same sources in two directories: one keeps incremental
+state and the other starts fresh with `--no-incremental`. The warm build must
+reuse every page, and every edit must change the clean reference output.
+
+The comparison includes every published file, including search fragments,
+client bundles, CSS, PNGs, route data and the script asset manifest. Exclude
+only `.gustwind/build-cache.json` and `.gustwind/build-cache.tar.br`. In HTML,
+remove the variable `<meta property="built" content="…">` tag before comparing.
+Do not normalize other timestamps, hashes or generated asset names.
+
 ## Incremental transforms outside the route builder
 
 Import `createBuildCache` from `gustwind` for transforms with
