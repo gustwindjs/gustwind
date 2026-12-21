@@ -110,14 +110,14 @@ or link to it. Product decisions below are proposals until agreed.
   their hosted checks and merged with maintainer approval. Both sites retain
   the published 0.x dependency until a candidate is available.
 - [ ] **S14 — Run the release candidate.** Freeze the stable surface, publish
-  migration notes and a candidate, and track at least four weeks of real use.
-  Restart the compatibility window if the stable API changes. Require green
+  migration notes and a candidate, and verify real-site use. The maintainer
+  waived the initial four-week window for `1.0.0-rc.1` as recorded below.
+  Restart the four-week window if the stable API changes. Require green
   release checks and no unresolved critical correctness or data-loss issues.
   Record the final go/no-go decision and maintenance commitments.
   `gustwind@1.0.0-rc.1` has a [GitHub prerelease](https://github.com/gustwindjs/gustwind/releases/tag/gustwind-v1.0.0-rc.1). The [frozen API](PUBLIC_API.md)
   and [migration guide](MIGRATIONS.md) cover the public task types and removed
-  internal exports. Standalone HTMLisp remains independent. The four-week
-  observation window starts with real candidate use after publication.
+  internal exports. Standalone HTMLisp remains independent.
 
 ### Candidate record
 
@@ -137,11 +137,12 @@ or link to it. Product decisions below are proposals until agreed.
   merged as `4f2ec32` and [SurviveJS #23](https://github.com/survivejs/website-v3/pull/23)
   as `190d7ef` after hosted checks passed. See the [candidate comparison](MIGRATIONS.md#published-candidate-comparison-2026-12-21)
   for escaping and rebuild fixes. All 820 normalized HTML documents matched.
-  The maintainer accepted search ranking changes. SurviveJS screenshot
-  differences were isolated to CSS. The four-week window runs to 2027-01-18
-  unless the maintainer accepts the visual differences and waives it.
-  Restart the window for any stable contract change.
-- Stable release: pending four weeks of real use, passing CI and site checks,
+- 2026-12-21: the maintainer accepted the Pagefind ranking changes and
+  subpixel CSS differences on SurviveJS. With the baseline stylesheet,
+  all seven differing screenshots matched exactly. This satisfies the
+  maintainer's condition for skipping the initial four-week observation
+  window for the unchanged candidate.
+- Stable release: pending passing CI and site checks,
   no critical correctness or data-loss issues, and maintainer sign-off on
   [Node support, compatibility and deprecation commitments](PUBLIC_API.md).
 

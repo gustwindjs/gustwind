@@ -120,3 +120,4 @@ line height changed from `1.55556` to `calc(1.75 / 1.125)`. Chromium showed
 from 405.875px to 406px tall. On the React introduction page, code block
 margins changed from 24.0001px to 24px. These measurements isolate the
 sampled differences to CSS; coverage is limited to the tested viewports.
+The maintainer accepted these visual differences on 2026-12-21.
