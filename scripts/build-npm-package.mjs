@@ -1,4 +1,5 @@
 import { build } from "esbuild";
+import { releaseInfo } from "./release-info.mjs";
 import { chmod, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -126,7 +127,7 @@ const rootDirectory = path.resolve(
 const targetName = process.argv[2];
 if (!targetName) {
   console.error(
-    "Usage: node ./scripts/build-npm-package.mjs <gustwind|htmlisp> [version-from-package.json]",
+    "Usage: node ./scripts/build-npm-package.mjs <gustwind|htmlisp> [version]",
   );
   process.exit(1);
 }
@@ -134,7 +135,7 @@ if (!targetName) {
 const rootPackage = JSON.parse(
   await readFile(path.join(rootDirectory, "package.json"), "utf8"),
 );
-const version = process.argv[3] ?? rootPackage.version;
+const { version } = await releaseInfo(targetName, process.argv[3]);
 const rootTypesSource = await readFile(
   path.join(rootDirectory, "types.ts"),
   "utf8",

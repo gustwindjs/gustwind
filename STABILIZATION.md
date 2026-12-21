@@ -15,12 +15,12 @@ or link to it. Product decisions below are proposals until agreed.
   [GitHub CI passed on Linux at 9054e174](https://github.com/gustwindjs/gustwind/actions/runs/50837192939).
 - [ ] **S02 — Make publication deliberate and recoverable.** The
   [release run](https://github.com/gustwindjs/gustwind/actions/runs/50835442193)
-  also failed before any jobs ran. Gustwind 0.182.0 was published manually;
-  the workflow would also publish missing HTMLisp versions. Decide whether
-  the packages ship together and what triggers publication **before enabling it**.
-  Test a dry run, a repeat run and recovery after partial publication.
-  Verify npm provenance, tarball integrity and GitHub release notes. Document
-  trusted publishing, recovery and how to handle a bad release in [DEV.md](DEV.md).
+  also failed before any jobs ran. Gustwind 0.182.0 was published manually.
+  Decision: release Gustwind and HTMLisp independently. The manual workflow
+  defaults to a dry run. [DEV.md](DEV.md) covers trusted publishing and recovery.
+  Package tests simulate repeat runs, partial publication and mismatched bytes.
+  Remaining: verify GitHub dry runs and check provenance, integrity and release
+  notes on the next authorized publication of each package.
 - [ ] **S03 — Resolve version and tag history.** The remote `v1.0.0` tag
   already points to `f58d5c0e` (2026-06-03). Check npm version availability
   independently. Choose an unambiguous tag and release-candidate convention

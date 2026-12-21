@@ -57,39 +57,47 @@ There's [a good overview of Netlify edge functions](https://docs.netlify.com/edg
 
 ## Publishing to npm
 
-`package.json` is now the release source of truth for both the local CLI version and the published `gustwind`/`htmlisp` package version.
+Gustwind and standalone HTMLisp ship independently. For Gustwind, bump the
+root `package.json` and `package-lock.json`. For HTMLisp, edit
+`htmlisp/version.json`. Gustwind bundles its own HTMLisp exports, so changes
+to those exports may warrant a separate Gustwind release.
 
-### Automated release from `main`
+### Prepare and review
 
-When `.github/workflows/release.yml` runs on a push to `main`, it will:
+1. Configure an npm trusted publisher **for each package** pointing to
+   `gustwindjs/gustwind`, GitHub Actions workflow `release.yml`. The workflow
+   requests an OIDC token and runs `npm publish --provenance`. It needs no
+   stored npm token. Use a GitHub-hosted runner and npm 11.5.1 or later.
+2. Run `npm run release:local -- gustwind` or `npm run release:local -- htmlisp`.
+   Only the selected tarball is written to `.release/<version>/`. The default
+   is Gustwind. An optional trailing version overrides the local build only.
+3. Use `node scripts/publish-release.mjs gustwind` or the HTMLisp equivalent
+   with `CONFIRM` unset. This checks package identity and npm state. It runs
+   `npm publish --dry-run` for unpublished versions. Existing versions are
+   compared by SHA-512; differing bytes block publication.
 
-1. Read the version from `package.json`
-2. Skip the run if `gustwind@<version>`, `htmlisp@<version>`, and GitHub release `v<version>` already exist
-3. Run `npm run quality:gate`
-4. Build release tarballs through `npm run release:local -- <VERSION>`
-5. Publish any missing npm packages
-6. Create GitHub release `v<VERSION>` and attach both tarballs
+### Publish from GitHub
 
-The intended flow is therefore:
+1. Merge the reviewed bump and wait for CI. Pushes do not publish packages.
+2. In Actions → Release → Run workflow, choose `main` and the package.
+   Leave **confirm** blank for a dry run. Verify the commit, version and digest.
+3. Dispatch again on the same commit, entering the exact `package@version`
+   in **confirm**. Prereleases use `next`; stable releases use `latest`.
+   GitHub releases use `gustwind-v<version>` or `htmlisp-v<version>` and
+   attach one tarball. Review generated notes for unrelated package changes.
+4. Verify the npm package page links to the expected provenance and commit.
+   Compare `npm view <package>@<version> dist.integrity` with the dry run,
+   check `npm dist-tag ls <package>` and download the GitHub asset.
 
-1. Update `package.json` with the next release version in the PR that should ship
-2. Merge that PR to `main`
-3. Let the release workflow publish the version once
+### Recovery
 
-One-time setup required on npm/GitHub:
+If publication was accepted but the registry has not updated, wait for the
+exact version to appear. Rerun the same GitHub job at the original commit.
+Matching npm bytes skip publication; missing GitHub releases or attachments
+can then be created. A conflicting tag, tarball or asset stops the run.
+Investigate differences before retrying. Never move an existing release tag.
 
-1. Configure npm trusted publishing for `gustwind` and `htmlisp` to trust this repository workflow
-2. If you want a fallback path, add repository secret `NPM_TOKEN`; the workflow will use it if present
-
-### Manual release
-
-1. `npm run build:npm:gustwind -- <VERSION>` where `VERSION` is `0.1.0` for example
-2. `cd gustwind-node/npm`
-3. `npm publish`. You may need to pass `--otp` here as well (preferred for security)
-
-For a local release build that prepares all artifacts at once, run:
-
-1. `npm run release:local -- <VERSION>` or `npm run release:local` to use the version from `package.json`
-2. Inspect the site build at `./build`
-3. Inspect the package directories at `./gustwind-node/npm` and `./htmlisp/npm`
-4. Inspect the packed tarballs at `./.release/<VERSION>/`
+For a bad published version, restore the previous healthy dist-tag with
+`npm dist-tag add <package>@<good-version> latest` (or `next`), deprecate
+the affected version with a migration message and publish a corrected version.
+Record the problem and fix in the release notes.
