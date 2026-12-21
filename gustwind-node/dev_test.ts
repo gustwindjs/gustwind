@@ -265,7 +265,10 @@ export const plugin = {
 
         const failure = Promise.withResolvers<void>();
         const log = t.mock.method(console, "error", (message: unknown) => {
-          if (String(message).includes("Failed to reload after editing")) failure.resolve();
+          // Other watched modules may still be reporting their initial events.
+          if (/Failed to reload after editing .*router-plugin\.ts\./.test(String(message))) {
+            failure.resolve();
+          }
         });
         await writeFile(routerPluginPath, `export const plugin = {
           meta: { name: "broken-router", description: "fixture" },
