@@ -29,11 +29,13 @@ function applyUtilitySync<
   }
 
   const foundUtility = getUtility(utilities, value);
-  const parameters = resolveUtilityParametersSync(value, utilities, context);
+  const parameters = getUtilityParameters(value);
 
   const result = foundUtility.apply(
     context,
-    unwrapUtilityArguments(parameters, value.utility),
+    parameters.every((parameter) => typeof parameter === "string")
+      ? parameters
+      : unwrapUtilityArguments(resolveUtilityParametersSync(value, utilities, context), value.utility),
   );
   assertSyncResult(result, "Utility", value.utility);
   return result;

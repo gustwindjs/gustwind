@@ -144,7 +144,7 @@ function getExpressionUtilities(
   isComponent: Components | boolean | undefined,
   renderContext: RenderContextBase,
 ) {
-  if (isComponent) {
+  if (isComponent && renderContext.componentUtilities?.[type]) {
     return {
       ...renderContext.utilities,
       ...renderContext.componentUtilities?.[type],
@@ -166,7 +166,7 @@ function isComponentTag(type: string, components?: Components) {
 }
 
 function isComponentTypePrefix(typeFirstLetter: string | undefined) {
-  return !["!", "?"].some((s) => s === typeFirstLetter);
+  return typeFirstLetter !== "!" && typeFirstLetter !== "?";
 }
 
 function isCapitalizedType(type: string) {
@@ -174,7 +174,7 @@ function isCapitalizedType(type: string) {
 }
 
 function isAllCapsType(type: string) {
-  return type.split("").every((t) => t.toUpperCase() === t);
+  return type.toUpperCase() === type;
 }
 
 function isHidden(parsedAttributes: Context) {

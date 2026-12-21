@@ -29,11 +29,16 @@ async function applyUtility<
   }
 
   const foundUtility = getUtility(utilities, value);
-  const parameters = await resolveUtilityParameters(value, utilities, context);
+  const parameters = getUtilityParameters(value);
+  // Parsed leaf calls have string arguments only. Nested calls still start
+  // together and preserve written order, including promise-valued arguments.
+  if (parameters.every((parameter) => typeof parameter === "string")) {
+    return foundUtility.apply(context, parameters);
+  }
 
   return foundUtility.apply(
     context,
-    unwrapUtilityArguments(parameters, value.utility),
+    unwrapUtilityArguments(await resolveUtilityParameters(value, utilities, context), value.utility),
   );
 }
 

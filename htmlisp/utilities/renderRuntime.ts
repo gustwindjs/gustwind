@@ -10,12 +10,23 @@ import { isRawHtml } from "./rawHtml.ts";
 import { escapedByDefault } from "./defaults.ts";
 
 function escapeHTML(value: string) {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
+  if (value.length > 32 && !/[&<>"']/.test(value)) return value;
+  let start = 0;
+  let output = "";
+  for (let i = 0; i < value.length; i++) {
+    let entity;
+    switch (value.charCodeAt(i)) {
+      case 38: entity = "&amp;"; break;
+      case 60: entity = "&lt;"; break;
+      case 62: entity = "&gt;"; break;
+      case 34: entity = "&quot;"; break;
+      case 39: entity = "&#39;"; break;
+      default: continue;
+    }
+    output += value.slice(start, i) + entity;
+    start = i + 1;
+  }
+  return start ? output + value.slice(start) : value;
 }
 
 function resolveScopedValue(
@@ -23,20 +34,14 @@ function resolveScopedValue(
   key: string,
   defaultValue?: unknown,
 ) {
-  const sources = [scope.local, scope.props, scope.context];
-  const resolved = sources
-    .map((source) => resolveSourceValue(source, key))
-    .find(hasResolvedValue);
-
-  return hasResolvedValue(resolved) ? resolved : defaultValue;
+  return resolveSourceValue(scope.local, key) ??
+    resolveSourceValue(scope.props, key) ??
+    resolveSourceValue(scope.context, key) ??
+    defaultValue;
 }
 
 function resolveSourceValue(source: Context | undefined, key: string) {
   return source && isObject(source) ? get(source, key) : undefined;
-}
-
-function hasResolvedValue(value: unknown) {
-  return !isUndefined(value) && value !== null;
 }
 
 function renderTextValue(value: unknown, renderOptions?: HtmlispRenderOptions) {

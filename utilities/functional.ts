@@ -26,11 +26,9 @@ function get<O = Record<string, unknown>>(
 
   assertStringKey(key);
 
-  const keyParts = key.split(".");
-
-  return keyParts.length === 1
-    ? getDirectValue(dataContext, key, defaultValue)
-    : getNestedValue(dataContext, keyParts, defaultValue);
+  return key.includes(".")
+    ? getNestedValue(dataContext, key.split("."), defaultValue)
+    : getDirectValue(dataContext, key, defaultValue);
 }
 
 function assertObjectContext(dataContext: unknown) {
