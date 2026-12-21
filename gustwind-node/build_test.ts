@@ -1166,6 +1166,15 @@ export const plugin = {
       await readFile(path.join(fallbackOutputDirectory, "markers", "docs.txt"), "utf8"),
       "1",
     );
+    requestedPaths.length = 0;
+    missingArchive = false;
+    const changed = await buildNode({
+      cwd, outputDirectory: remoteOutputDirectory, cacheFrom: "https://cache.example",
+      pluginDefinitions: pluginDefinitions.map((plugin) => ({ ...plugin, options: { changed: true } })),
+      routeConcurrency: 1,
+    });
+    assert.equal(changed.routesBuilt, 2);
+    assert.deepEqual(requestedPaths, [".gustwind/build-cache.json"]);
   } finally {
     globalThis.fetch = originalFetch;
     await rm(cwd, { recursive: true, force: true });

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { fingerprint } from "./buildCache.ts";
 import { readModuleSource, withModuleSources } from "./moduleSource.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { findPackageJSON, isBuiltin } from "node:module";
 import { createReadStream, createWriteStream, type Dirent } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { constants, createBrotliCompress, createBrotliDecompress } from "node:zlib";
@@ -48,6 +49,7 @@ type IncrementalBuildRouteCacheEntry = {
 };
 
 type IncrementalBuildCache = {
+  globalFingerprint?: string | null;
   archive?: IncrementalBuildCacheArchive;
   routes: Record<string, IncrementalBuildRouteCacheEntry>;
   schemaVersion: number;
@@ -132,6 +134,7 @@ async function fetchCacheSourceFile(
 
 type RememberOutput = (name: string, stamp: string, digest: string) => Promise<boolean>;
 const dependencyCache = new AsyncLocalStorage<{
+  packages: Map<string, Promise<string>>;
   rememberOutput?: RememberOutput;
   digests?: ReadonlyMap<string, string>;
   hashes: Map<string, Promise<string | null>>;
@@ -145,13 +148,20 @@ function withDependencyCache<T>(
   rememberOutput?: RememberOutput,
 ) {
   return withModuleSources(() =>
-    dependencyCache.run({ hashes: new Map(), collections: new WeakMap(), digests, rememberOutput }, build),
+    dependencyCache.run({ hashes: new Map(), packages: new Map(), collections: new WeakMap(), digests, rememberOutput }, build),
     indexModule,
   );
 }
 
 async function hashDependencyTasks(cwd: string, tasks: DependencyTask[]) {
   return hashNormalizedDependencyTasks(cwd, normalizeDependencyTasks(tasks, cwd));
+}
+
+function packageDependencyTasks(): DependencyTask[] {
+  return [
+    "package.json", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml",
+    "yarn.lock", "bun.lock", "bun.lockb", "deno.lock",
+  ].map((file) => ({ type: "readTextFile", payload: { path: file, type: "dependencies" } }));
 }
 
 async function hashNormalizedDependencyTasks(cwd: string, tasks: DependencyTask[], route = false) {
@@ -178,7 +188,8 @@ async function hashDependencyTask(cwd: string, task: DependencyTask, route: bool
   const hashes = dependencyCache.getStore()?.hashes;
   // load.dir exposes names only. Contents read via load.textFile etc. have
   // independent tasks. Keep the conservative global plugin directory hashes.
-  const listing = route && task.type === "listDirectory" ? task.payload : undefined;
+  const listing = task.type === "listDirectory" && (route || task.payload.type === "copyAssets")
+    ? task.payload : undefined;
   const key = listing
     ? JSON.stringify(["listing", dependencyPath, listing.extension, listing.recursive])
     : `${task.type === "loadJSON" ? "readTextFile" : task.type}:${dependencyPath}`;
@@ -327,7 +338,7 @@ async function readIncrementalBuildCache(
               return await response.text();
             },
           );
-    const { schemaVersion, archive, routes, tasks } = JSON.parse(manifest) as CacheManifest;
+    const { schemaVersion, globalFingerprint, archive, routes, tasks } = JSON.parse(manifest) as CacheManifest;
     if (schemaVersion !== CACHE_SCHEMA_VERSION || !Array.isArray(tasks) ||
       !tasks.every(isDependencyTask)) return;
     const expanded: IncrementalBuildCache["routes"] = Object.create(null);
@@ -342,7 +353,7 @@ async function readIncrementalBuildCache(
       });
       expanded[url] = { ...route, dependencyTasks };
     }
-    return { cache: { schemaVersion, archive, routes: expanded }, source };
+    return { cache: { schemaVersion, globalFingerprint, archive, routes: expanded }, source };
   } catch {
     return;
   }
@@ -430,11 +441,12 @@ async function writeIncrementalBuildCache(
   routes: Record<string, IncrementalBuildRouteCacheEntry>,
   previous?: IncrementalBuildCache,
   publishArchive = false,
+  globalFingerprint?: string | null,
 ) {
   const cachePath = path.join(outputDirectory, CACHE_MANIFEST_PATH);
   // Only local hits keep the exact previous entry object.
   if (
-    previous &&
+    previous && previous.globalFingerprint === globalFingerprint &&
     Object.keys(previous.routes).length === Object.keys(routes).length &&
     Object.entries(routes).every(([url, entry]) => previous.routes[url] === entry) &&
     (publishArchive
@@ -465,7 +477,7 @@ async function writeIncrementalBuildCache(
     return [url, { ...route, dependencyTasks }];
   }));
   await writeFile(cachePath, JSON.stringify({
-    archive, routes: compact, tasks, schemaVersion: CACHE_SCHEMA_VERSION,
+    archive, globalFingerprint, routes: compact, tasks, schemaVersion: CACHE_SCHEMA_VERSION,
   } satisfies CacheManifest) + "\n");
 }
 
@@ -948,10 +960,35 @@ async function hashImportSpecifier(
   }
 
   if (!dependencyPath) {
-    return specifier;
+    if (isBuiltin(specifier) || specifier.startsWith("node:")) return specifier;
+    const name = specifier.split("/").slice(0, specifier.startsWith("@") ? 2 : 1).join("/");
+    const cache = dependencyCache.getStore()?.packages;
+    const key = `${path.dirname(modulePath)}\0${name}`;
+    let pending = cache?.get(key);
+    if (!pending) {
+      pending = packageDigest(name, modulePath);
+      cache?.set(key, pending);
+    }
+    return `${specifier}:${await pending}`;
   }
 
   return (await hashModule(dependencyPath, visitedPaths)) || "";
+}
+
+async function packageDigest(name: string, importer: string) {
+  let manifest: string | undefined;
+  try {
+    manifest = findPackageJSON(name, importer);
+  } catch {
+    // Optional modules and aliases need not be installed.
+  }
+  if (!manifest) return "(unresolved)";
+  const cache = dependencyCache.getStore()?.packages;
+  const known = cache?.get(manifest);
+  if (known) return known;
+  const pending = hashFile(manifest).then((digest) => digest ?? "(missing)");
+  cache?.set(manifest, pending);
+  return pending;
 }
 
 function resolveCacheSource(
@@ -1122,6 +1159,7 @@ export {
   hashNormalizedDependencyTasks,
   hashRouteFingerprint,
   normalizeDependencyTasks,
+  packageDependencyTasks,
   recordOutputMetadata,
   validateCachedOutputs,
   readIncrementalBuildCache,

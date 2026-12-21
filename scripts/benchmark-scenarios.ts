@@ -81,9 +81,48 @@ async function remoteRestore(archive: Buffer) {
       peakRssMB: Math.round(report.peakMemoryRssBytes / 1e6), manifestBytes: manifest.length,
       restoreMs: report.phaseSummary.find(({ name }: { name: string }) => name === "restoreCacheArchive").durationMs,
     });
+    requests.length = 0;
+    await writeFile(path.join(cwd, "yarn.lock"), "# dependency change\n");
+    const changedStart = performance.now();
+    await promisify(execFile)(process.execPath, [
+      path.join(root, "gustwind-node/cli.ts"), "--benchmark", "--output", "./incompatible",
+      "--incremental", "--cache-from", `http://127.0.0.1:${address.port}`,
+    ], { cwd });
+    const changed = JSON.parse(await readFile(path.join(cwd, "benchmark-results.json"), "utf8"));
+    assert.deepEqual(requests, ["/.gustwind/build-cache.json"]);
+    assert.equal(changed.routesBuilt, 1000);
+    results.push({
+      name: "Large HTTP mismatch", wallMs: Math.round(performance.now() - changedStart),
+      buildMs: changed.totalDurationMs, rebuilt: changed.routesBuilt, reused: changed.cacheHits,
+      peakRssMB: Math.round(changed.peakMemoryRssBytes / 1e6),
+    });
+    await rm(path.join(cwd, "yarn.lock"));
   } finally {
     server.close();
   }
+}
+
+async function copiedAssets() {
+  const config = path.join(cwd, "plugins.json");
+  const assets = path.join(cwd, "assets");
+  await mkdir(assets);
+  await Promise.all(Array.from({ length: 500 }, (_, i) =>
+    writeFile(path.join(assets, `${i}.txt`), `Asset ${i}`)
+  ));
+  await fixture(1);
+  const { plugins } = JSON.parse(await readFile(config, "utf8"));
+  plugins[0] = { path: "./router.ts", options: {} };
+  plugins.push({ path: path.join(root, "plugins/copy/mod.ts"),
+    options: { inputPath: "assets", outputPath: "static" } });
+  await writeFile(config, JSON.stringify({ plugins }));
+  await measure("Assets 500", 1, 1);
+  const kept = path.join(cwd, "dist/static/1.txt");
+  const before = (await stat(kept)).mtimeMs;
+  await measure("Assets unchanged", 1, 0);
+  await rm(path.join(assets, "0.txt"));
+  await measure("Assets delete", 1, 1);
+  assert.equal((await stat(kept)).mtimeMs, before);
+  await assert.rejects(stat(path.join(cwd, "dist/static/0.txt")), { code: "ENOENT" });
 }
 
 async function collections() {
@@ -228,6 +267,7 @@ try {
   assert.deepEqual(await readFile(archive), original);
   await remoteRestore(original);
   await collections();
+  await copiedAssets();
   console.table(results);
   await mkdir(path.join(root, "reports"), { recursive: true });
   await writeFile(path.join(root, "reports/benchmark-scenarios.json"), JSON.stringify(results, null, 2) + "\n");

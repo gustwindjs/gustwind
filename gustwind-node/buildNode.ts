@@ -19,8 +19,10 @@ import type { validateHtmlDirectory } from "../utilities/htmlValidation.ts";
 import {
   CACHE_MANIFEST_PATH,
   clearIncrementalBuildCache,
+  hashDependencyTasks,
   hashNormalizedDependencyTasks,
   normalizeDependencyTasks,
+  packageDependencyTasks,
   readIncrementalBuildCache,
   removeDeletedRouteOutputs,
   restoreIncrementalBuildCacheArchive,
@@ -52,6 +54,7 @@ import {
 } from "./buildOutput.ts";
 import { runTaskQueue, writeRenderedPage } from "./buildRenderOutput.ts";
 import { createIndexCache } from "./indexCache.ts";
+import { createAssetCopier } from "./copyAssets.ts";
 import { hasNoindexRobotsMeta } from "../utilities/robots.ts";
 import {
   restoreRouteBuildFromCache,
@@ -82,6 +85,7 @@ type RendererDependencyInfo = {
 type BuildTask = Extract<Tasks[number], { type: "build" }>;
 type BuildPlugins = Awaited<ReturnType<typeof importPlugins>>["plugins"];
 type BuildNodeOptions = {
+  bundlePlugins?: boolean;
   cacheArchive?: boolean;
   cwd: string;
   outputDirectory: string;
@@ -304,6 +308,7 @@ async function runNodeBuild(
   });
 
   await finishNodeBuild({
+    globalFingerprint: routeBuildResult.globalFingerprint,
     benchmark,
     buildDiagnostics,
     buildInputs,
@@ -379,6 +384,8 @@ async function prepareBuildOutputDirectory({
 }
 
 async function loadBuildInputs({
+  bundlePlugins,
+  pluginFingerprint,
   indexCache,
   cwd,
   incremental,
@@ -386,6 +393,8 @@ async function loadBuildInputs({
   pluginDefinitions,
   routeConcurrency,
 }: {
+  bundlePlugins?: boolean;
+  pluginFingerprint: string | null;
   indexCache?: BuildNodeRunConfig["indexCache"];
   cwd: string;
   incremental: boolean;
@@ -393,6 +402,20 @@ async function loadBuildInputs({
   pluginDefinitions: PluginOptions[];
   routeConcurrency: number;
 }, benchmark?: ReturnType<typeof createBuildBenchmark>, buildDiagnostics?: BuildDiagnostics) {
+  if (incremental && pluginFingerprint) {
+    const locks = await hashDependencyTasks(cwd, [
+      ...packageDependencyTasks(),
+      { type: "readTextFile", payload: { path: "tsconfig.json", type: "dependencies" } },
+    ]);
+    const key = fingerprint(JSON.stringify([pluginFingerprint, locks, Boolean(bundlePlugins)]));
+    pluginFingerprint = key;
+    if (bundlePlugins && indexCache) {
+      const { preparePluginBundles } = await import("./pluginBundles.ts");
+      pluginDefinitions = await timeBuildPhase(benchmark, "bundlePlugins", () =>
+        preparePluginBundles(cwd, pluginDefinitions, key, indexCache)
+      );
+    }
+  }
   const { plugins, router } = await timeBuildPhase(benchmark, "importPlugins", () =>
     importPlugins({
       cwd,
@@ -424,7 +447,7 @@ async function loadBuildInputs({
 
   const routeOutputs = new Map<string, boolean | undefined>();
   if (!incremental) {
-    return { plugins, prepareTasks, router, routerTasks, routes, routeOutputs };
+    return { plugins, prepareTasks, router, routerTasks, routes, routeOutputs, pluginFingerprint };
   }
 
   const rendererDependencyInfo = await timeBuildPhase(
@@ -448,6 +471,7 @@ async function loadBuildInputs({
   );
 
   return {
+    pluginFingerprint,
     globalDependencyTasks,
     indexCache,
     routeOutputs,
@@ -474,16 +498,10 @@ async function runNodeBuildTasks({
   nextIncrementalCacheRoutes: Record<string, IncrementalBuildRouteCacheEntry>;
 }) {
   const previous = config.previousCache;
-  if (previous) {
+  if (previous && config.preservesCurrentOutput) {
     const active = Object.keys(buildInputs.routes)
       .filter((url) => buildInputs.routes[url].layout).map(toRouteOutputUrl);
-    if (previous.source.kind === "http") {
-      await timeBuildPhase(benchmark, "restoreCacheArchive", () =>
-        restoreIncrementalBuildCacheArchive(previous.cache, previous.source, config.outputDirectory, active)
-      );
-    } else if (config.preservesCurrentOutput) {
-      await removeDeletedRouteOutputs(config.outputDirectory, previous.cache, active);
-    }
+    await removeDeletedRouteOutputs(config.outputDirectory, previous.cache, active);
   }
   await runPrepareAndRouterTasks(benchmark, config, buildInputs);
 
@@ -518,7 +536,7 @@ async function runCachedBuildTasks(
   const previousCache = getPreviousIncrementalCache(config);
 
   return await runBuildTasks({
-    pluginFingerprint: config.pluginFingerprint,
+    pluginFingerprint: buildInputs.pluginFingerprint,
     benchmark,
     buildDiagnostics,
     cwd: config.cwd,
@@ -543,25 +561,30 @@ function getPreviousIncrementalCache(config: BuildNodeRunConfig) {
 }
 
 async function finishNodeBuild({
+  globalFingerprint,
   benchmark,
   buildDiagnostics: _buildDiagnostics,
   buildInputs,
   config,
   nextIncrementalCacheRoutes,
 }: {
+  globalFingerprint: string | null;
   benchmark?: ReturnType<typeof createBuildBenchmark>;
   buildDiagnostics?: BuildDiagnostics;
   buildInputs: BuildInputs;
   config: BuildNodeRunConfig;
   nextIncrementalCacheRoutes: Record<string, IncrementalBuildRouteCacheEntry>;
 }) {
-  await timeBuildPhase(benchmark, "finishPlugins", async () =>
-    runTaskQueue({
+  await timeBuildPhase(benchmark, "finishPlugins", async () => {
+    const copier = config.indexCache && await createAssetCopier(config.indexCache, config.outputDirectory);
+    await runTaskQueue({
       benchmark,
+      copy: copier?.copy,
       outputDirectory: config.outputDirectory,
       tasks: await finishPlugins(buildInputs.plugins, buildInputs.routeOutputs),
-    })
-  );
+    });
+    await copier?.finish();
+  });
 
   await timeBuildPhase(benchmark, "cleanupPlugins", () =>
     cleanUpPlugins(buildInputs.plugins, buildInputs.routes)
@@ -580,6 +603,7 @@ async function finishNodeBuild({
           nextIncrementalCacheRoutes,
           config.preservesCurrentOutput ? config.previousCache?.cache : undefined,
           config.cacheArchive ?? false,
+          globalFingerprint,
         ),
     );
   }
@@ -691,6 +715,19 @@ async function runBuildTasks({
       return dependencies && fingerprint(JSON.stringify([pluginFingerprint, dependencies, assets]));
     })
     : null;
+  if (incrementalCache && incrementalCacheSource?.kind === "http") {
+    if (!globalFingerprint || incrementalCache.globalFingerprint !== globalFingerprint) {
+      incrementalCache = undefined;
+    } else {
+      const cache = incrementalCache;
+      const active = tasks.map(({ payload }) => payload.url).filter((url) => cache.routes[url]);
+      if (active.length) {
+        await timeBuildPhase(benchmark, "restoreCacheArchive", () =>
+          restoreIncrementalBuildCacheArchive(cache, incrementalCacheSource, outputDirectory, active)
+        );
+      }
+    }
+  }
   let cacheHits = 0;
   let routesBuilt = 0;
   // Multiple routers can disagree about expansion and first-match precedence.
@@ -756,7 +793,7 @@ async function runBuildTasks({
     });
   });
 
-  return { cacheHits, nextIncrementalCacheRoutes, routesBuilt };
+  return { cacheHits, nextIncrementalCacheRoutes, routesBuilt, globalFingerprint };
 }
 
 type RouteReads = NonNullable<IncrementalBuildRouteCacheEntry["reads"]>;

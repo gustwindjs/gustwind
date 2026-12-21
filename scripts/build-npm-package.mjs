@@ -641,6 +641,8 @@ function createGustwindDeclaration() {
     "  validateOutput?: boolean;",
     "  collectBenchmark?: boolean;",
     "  incremental?: boolean;",
+    "  cacheArchive?: boolean;",
+    "  bundlePlugins?: boolean;",
     "  cacheFrom?: string;",
     "  routeConcurrency?: number;",
     "}): Promise<BuildNodeResult>;",

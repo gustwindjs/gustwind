@@ -7,6 +7,7 @@ export {
   hashNormalizedDependencyTasks,
   hashRouteFingerprint,
   normalizeDependencyTasks,
+  packageDependencyTasks,
   recordOutputMetadata,
   validateCachedOutputs,
   readIncrementalBuildCache,

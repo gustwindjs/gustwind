@@ -17,9 +17,9 @@ const plugin: Plugin<{
     return {
       sendMessages: async ({ send }) => {
         const files = await load.dir({
-          path: inputPath,
+          path: path.join(cwd, inputPath),
           extension: "",
-          type: "",
+          type: "copyAssets",
         });
 
         files.forEach((f) =>
@@ -28,7 +28,7 @@ const plugin: Plugin<{
           send("*", {
             type: "addDynamicRoute",
             payload: {
-              path: path.join(outputPath, path.relative(inputPath, f.path)),
+              path: path.join(outputPath, path.relative(path.join(cwd, inputPath), f.path)),
             },
           })
         );

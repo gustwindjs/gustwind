@@ -1,4 +1,4 @@
-import { hashDependencyTasks } from "../../utilities/incrementalBuildCache.ts";
+import { hashDependencyTasks, packageDependencyTasks } from "../../utilities/incrementalBuildCache.ts";
 import * as path from "node:path";
 import { compileTypeScript } from "../../utilities/compileTypeScript.ts";
 import type { BuildWorkerEvent, Mode } from "../../types.ts";
@@ -229,7 +229,7 @@ async function getScriptAssetCacheKey(
         type: "loadModule" as const,
         payload: { path: scriptPath, type: "foundScripts" },
       })),
-      { type: "readTextFile", payload: { path: "package-lock.json", type: "dependencies" } },
+      ...packageDependencyTasks(),
     ],
   );
 

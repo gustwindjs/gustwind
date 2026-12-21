@@ -7,6 +7,7 @@ import { evaluatePluginsDefinition } from "../utilities/evaluatePluginsDefinitio
 import { formatRouteDiagnostics } from "../utilities/buildBenchmark.ts";
 
 type CliArgs = {
+  bundlePlugins: boolean;
   cacheArchive: boolean;
   benchmark: boolean;
   benchmarkOutput: string;
@@ -43,6 +44,7 @@ type CliOptionDefinition =
   | { kind: "port"; missing: string }
   | { kind: "string"; field: StringCliArg; missing: string };
 type BooleanCliArg =
+  | "bundlePlugins"
   | "cacheArchive"
   | "incremental"
   | "develop"
@@ -94,6 +96,7 @@ Options:
   --benchmark-output   Benchmark output path (default: ./benchmark-results.json).
   -b, --build          Builds the project.
   --cache-archive      Compress incremental outputs for publishing with the site.
+  --bundle-plugins     Precompile and cache local plugins for incremental builds.
   --cache-from         Previous build directory or published site URL to reuse cached route output from (default: output directory).
   -d, --develop        Runs the Node development server.
   --diagnose-routes    Builds the project and prints the slowest route timings.
@@ -234,6 +237,7 @@ async function runBuild(
     cwd,
     cacheFrom: args.cacheFrom || args.output,
     cacheArchive: args.cacheArchive,
+    bundlePlugins: args.bundlePlugins,
     collectBenchmark,
     incremental: getBuildIncrementalMode(args, collectBenchmark),
     memoizeDataSources: args.memoizeDataSources,
@@ -433,6 +437,7 @@ function createDefaultCliArgs(): CliArgs {
     build: false,
     cacheFrom: "",
     cacheArchive: false,
+    bundlePlugins: false,
     develop: false,
     diagnoseRoutes: false,
     diagnosticsTop: 5,
@@ -489,6 +494,7 @@ const CLI_OPTION_PARSERS: Record<string, CliOptionDefinition> = {
   "--develop": { kind: "boolean", field: "develop" },
   "--memoize-data-sources": { kind: "boolean", field: "memoizeDataSources" },
   "--cache-archive": { kind: "boolean", field: "cacheArchive" },
+  "--bundle-plugins": { kind: "boolean", field: "bundlePlugins" },
   "-s": { kind: "boolean", field: "serve" },
   "--serve": { kind: "boolean", field: "serve" },
   "-h": { kind: "boolean", field: "help" },

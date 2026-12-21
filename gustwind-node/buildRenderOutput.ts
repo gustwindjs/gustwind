@@ -8,10 +8,12 @@ import { executeTask } from "./buildTasks.ts";
 
 async function runTaskQueue({
   benchmark,
+  copy,
   outputDirectory,
   tasks,
 }: {
   benchmark?: ReturnType<typeof createBuildBenchmark>;
+  copy?: (payload: Extract<Tasks[number], { type: "copyFiles" }>["payload"]) => Promise<void>;
   outputDirectory: string;
   tasks: Tasks;
 }): Promise<void> {
@@ -20,7 +22,10 @@ async function runTaskQueue({
       throw new Error("runTaskQueue does not support build tasks");
     }
 
-    await executeTask({ benchmark, outputDirectory, task });
+    if (task.type === "copyFiles" && copy) {
+      benchmark?.markTaskProcessed();
+      await copy(task.payload);
+    } else await executeTask({ benchmark, outputDirectory, task });
   }
 }
 

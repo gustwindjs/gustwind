@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { hashDependencyTasks } from "../../utilities/incrementalBuildCache.ts";
+import { hashDependencyTasks, packageDependencyTasks } from "../../utilities/incrementalBuildCache.ts";
 import type { LoadApi, Mode } from "../../types.ts";
 import { mapWithConcurrency } from "../../utilities/concurrency.ts";
 import { runWithTaskLog } from "../../utilities/taskLogContext.ts";
@@ -23,7 +23,7 @@ async function createTailwindCacheKey({
   setupPath: string;
 }) {
   const dependencyFingerprint = await hashDependencyTasks(cwd, [
-      { type: "readTextFile", payload: { path: "package-lock.json", type: "dependencies" } },
+      ...packageDependencyTasks(),
       {
         type: "readTextFile",
         payload: {

@@ -79,5 +79,21 @@ export function createIndexCache(cwd: string, output: string) {
     return matches;
   }
 
-  return { forTasks, save, digests, rememberOutput };
+  // Build-only records share the atomic, per-output snapshot. A record is
+  // retained only if its owner uses it in this build.
+  async function snapshot<T>(name: string) {
+    const key = JSON.stringify(["snapshot", name]);
+    const old = (await (previous ??= restore())).get(key);
+    if (old) next.set(key, old);
+    return {
+      value: old?.value as T | undefined,
+      set(value: T) {
+        next.set(key, { stamp: "", digest: "", value });
+        changed = true;
+      },
+    };
+  }
+  return { forTasks, save, digests, rememberOutput, snapshot };
 }
+
+export type IndexCache = ReturnType<typeof createIndexCache>;
