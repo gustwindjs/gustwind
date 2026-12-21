@@ -129,6 +129,8 @@ async function remoteRestore(archive: Buffer) {
       results.push({
         name: limited ? "HTTP byte budget" : "Clustered HTTP hits",
         wallMs: Math.round(performance.now() - start), buildMs: report.totalDurationMs,
+        cleanupMs: report.phaseSummary.find(({ name }: { name: string }) =>
+          name === "prepareOutputDirectory").durationMs,
         rebuilt: report.routesBuilt, reused: report.cacheHits,
         peakRssMB: Math.round(report.peakMemoryRssBytes / 1e6),
       });

@@ -1,5 +1,6 @@
 import { availableParallelism } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
+import { runWithConcurrency } from "../utilities/concurrency.ts";
 import * as path from "node:path";
 import {
   mkdir,
@@ -46,23 +47,20 @@ function waitBeforeRemoveOutputRetry(attempt: number) {
 async function removeOutputDirectoryContents(outputDirectory: string) {
   await mkdir(outputDirectory, { recursive: true });
 
-  let entries: { name: string }[];
-
-  try {
-    entries = await readdir(outputDirectory, { withFileTypes: true });
-  } catch {
-    return;
-  }
-
-  await Promise.all(
-    entries.map(async (entry) => {
-      if (entry.name === ".gustwind") {
-        return;
-      }
-
-      await removeOutputDirectory(path.join(outputDirectory, entry.name));
-    }),
-  );
+  const entries = await readdir(outputDirectory);
+  // Recursive removal already fans out within each directory. Flooding the
+  // filesystem with every top-level route at once slows down large rebuilds.
+  let failure: { error: unknown } | undefined;
+  await runWithConcurrency(entries, 12, async (name) => {
+    if (failure || name === ".gustwind") return;
+    try {
+      await removeOutputDirectory(path.join(outputDirectory, name));
+    } catch (error) {
+      failure ??= { error };
+    }
+  });
+  // Don't release the output lock with outstanding removals.
+  if (failure) throw failure.error;
 }
 
 async function lockPublication(directory: string) {
