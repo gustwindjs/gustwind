@@ -93,7 +93,11 @@ export function createIndexCache(cwd: string, output: string) {
       },
     };
   }
-  return { forTasks, save, digests, rememberOutput, snapshot };
+  async function droppedSnapshot(name: string) {
+    const key = JSON.stringify(["snapshot", name]);
+    return !next.has(key) && (await previous)?.has(key);
+  }
+  return { id, output, forTasks, save, digests, rememberOutput, snapshot, droppedSnapshot };
 }
 
 export type IndexCache = ReturnType<typeof createIndexCache>;

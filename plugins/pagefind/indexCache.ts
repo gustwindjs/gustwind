@@ -1,11 +1,43 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 import { deserialize, serialize } from "node:v8";
 import type { IndexFile } from "pagefind";
 import type { LoadApi } from "../../types.ts";
 import { fingerprint } from "../../utilities/buildCache.ts";
 import { mapWithConcurrency } from "../../utilities/concurrency.ts";
+
+type Metadata = { key: string; snapshot: string; outputs: [string, string][] };
+
+async function stamp(file: string) {
+  const info = await stat(file, { bigint: true });
+  return `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
+}
+
+function safeName(name: string) {
+  return typeof name === "string" && !!name && !path.isAbsolute(name) && !name.split(/[/\\]/).includes("..");
+}
+
+async function metadata(file: string): Promise<Metadata | undefined> {
+  try {
+    const data = JSON.parse(await readFile(file, "utf8"));
+    if (Array.isArray(data.outputs) && data.outputs.length &&
+      data.outputs.every(([name, value]: [string, string]) => safeName(name) && typeof value === "string") &&
+      data.checksum === fingerprint(JSON.stringify([data.key, data.snapshot, data.outputs]))) return data;
+  } catch {
+    // Missing or damaged sidecar: recover from the checksummed snapshot.
+  }
+}
+
+async function publish(file: string, data: Buffer | string) {
+  const temporary = `${file}.${randomUUID()}`;
+  try {
+    await writeFile(temporary, data);
+    await rename(temporary, file);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}
 
 // Keep one complete snapshot per output, outside the published site.
 export async function getCachedIndex(
@@ -25,34 +57,54 @@ export async function getCachedIndex(
   const { version } = JSON.parse(await readFile(manifest, "utf8"));
   const key = fingerprint(JSON.stringify([version, writeUiAssets, pages]));
   const file = path.join(cwd, ".gustwind", "pagefind", fingerprint(output) + ".bin");
-  const cached = await restore(file);
+  const sidecar = file + ".json";
+  const target = (name: string) => path.join(output, "pagefind", name);
+  const previous = await metadata(sidecar);
+  const intact = previous && previous.snapshot === await stamp(file).catch(() => undefined);
+  const unchanged = new Set<string>();
+  if (intact && previous.key === key) {
+    const valid = await mapWithConcurrency(previous.outputs, 16, async ([name, old]) =>
+      old === await stamp(target(name)).catch(() => undefined)
+    );
+    if (valid.every(Boolean)) return { files: [], recordOutputs: undefined };
+    previous.outputs.forEach(([name], i) => { if (valid[i]) unchanged.add(name); });
+  }
+  // Record stamps only once the build has actually written the returned tasks.
+  function record(names: string[]) {
+    return async () => {
+      const snapshot = await stamp(file);
+      const outputs = await mapWithConcurrency(names, 16, async (name) => [name, await stamp(target(name))]);
+      const checksum = fingerprint(JSON.stringify([key, snapshot, outputs]));
+      await publish(sidecar, JSON.stringify({ key, snapshot, outputs, checksum }));
+    };
+  }
+  const cached = intact && previous.key !== key ? undefined : await restore(file);
   if (cached?.key === key) {
     const changed = await mapWithConcurrency(cached.files, 16, async ({ path: name, content }) => {
-      const current = await readFile(path.join(output, "pagefind", name)).catch(() => undefined);
+      if (unchanged.has(name)) return false;
+      const current = await readFile(target(name)).catch(() => undefined);
       return !current?.equals(content);
     });
-    return cached.files.filter((_, i) => changed[i]);
+    return {
+      files: cached.files.filter((_, i) => changed[i]),
+      recordOutputs: record(cached.files.map(({ path }) => path)),
+    };
   }
 
   const files = await generate();
-  if (cached) {
+  const oldNames = cached?.files.map(({ path }) => path) ?? previous?.outputs.map(([name]) => name);
+  if (oldNames) {
     // Drop old content-addressed fragments, leaving unrelated files alone.
     const current = new Set(files.map(({ path }) => path));
-    const removed = cached.files.filter(({ path }) => !current.has(path));
-    await mapWithConcurrency(removed, 16, ({ path: name }) =>
+    const removed = oldNames.filter((name) => !current.has(name));
+    await mapWithConcurrency(removed, 16, (name) =>
       rm(path.join(output, "pagefind", name), { force: true })
     );
   }
-  const temporary = `${file}.${randomUUID()}`;
   await mkdir(path.dirname(file), { recursive: true });
-  try {
-    const data = serialize({ key, files });
-    await writeFile(temporary, Buffer.concat([checksum(data), data]));
-    await rename(temporary, file);
-  } finally {
-    await rm(temporary, { force: true });
-  }
-  return files;
+  const data = serialize({ key, files });
+  await publish(file, Buffer.concat([checksum(data), data]));
+  return { files, recordOutputs: record(files.map(({ path }) => path)) };
 }
 
 async function restore(file: string): Promise<{ key: string; files: IndexFile[] } | undefined> {
@@ -62,9 +114,7 @@ async function restore(file: string): Promise<{ key: string; files: IndexFile[] 
     if (!checksum(data).equals(snapshot.subarray(0, 32))) return;
     const cached = deserialize(data);
     if (typeof cached.key === "string" && Array.isArray(cached.files) && cached.files.every(
-      (entry: IndexFile) => entry.content instanceof Uint8Array &&
-        typeof entry.path === "string" && !path.isAbsolute(entry.path) &&
-        !entry.path.split(/[/\\]/).includes(".."),
+      (entry: IndexFile) => entry.content instanceof Uint8Array && safeName(entry.path),
     )) return cached;
   } catch {
     // Missing or incompatible local snapshot. Recreate it from HTML.

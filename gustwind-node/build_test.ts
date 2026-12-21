@@ -997,6 +997,12 @@ export const plugin = {
         }
 
         const marker = context.marker;
+        if (context.message === "edited home") {
+          for (const name of ["index.html", "markers/home.txt"]) {
+            const existing = await readFile(path.join(outputDirectory, name)).catch(() => undefined);
+            if (existing) throw new Error("Ineligible output extracted: " + name);
+          }
+        }
         counts[marker] = (counts[marker] || 0) + 1;
         await writeFile(countsPath, JSON.stringify(counts), "utf8");
 
@@ -1174,6 +1180,20 @@ export const plugin = {
       routeConcurrency: 1,
     });
     assert.equal(changed.routesBuilt, 2);
+    assert.deepEqual(requestedPaths, [".gustwind/build-cache.json"]);
+    const remote = () => buildNode({
+      cwd, outputDirectory: remoteOutputDirectory, cacheFrom: "https://cache.example",
+      pluginDefinitions, routeConcurrency: 1,
+    });
+    requestedPaths.length = 0;
+    await writeFile(path.join(cwd, "home.txt"), "edited home");
+    const mixed = await remote();
+    assert.equal(mixed.cacheHits, 1);
+    assert.deepEqual(requestedPaths, [".gustwind/build-cache.json", ".gustwind/build-cache.tar.br"]);
+    assert.match(await readFile(path.join(remoteOutputDirectory, "index.html"), "utf8"), /edited home/);
+    requestedPaths.length = 0;
+    await writeFile(path.join(cwd, "docs.txt"), "edited docs");
+    assert.equal((await remote()).routesBuilt, 2);
     assert.deepEqual(requestedPaths, [".gustwind/build-cache.json"]);
   } finally {
     globalThis.fetch = originalFetch;

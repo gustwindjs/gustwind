@@ -34,9 +34,9 @@ async function fixture(t: TestContext) {
     ],
   }));
   await configure();
-  async function run(hits: number, bundle = false) {
+  async function run(hits: number, bundle = false, output = "dist") {
     const { stdout, stderr } = await promisify(execFile)(process.execPath,
-      [path.resolve("gustwind-node/cli.ts"), "--build", "--output", "dist",
+      [path.resolve("gustwind-node/cli.ts"), "--build", "--output", output,
         ...(bundle ? ["--bundle-plugins"] : [])], { cwd });
     assert.doesNotMatch(stderr, /Plugin bundling failed/);
     assert.match(stdout, new RegExp(`reused ${hits} routes`));
@@ -80,6 +80,7 @@ test("plugin bundles refresh after source, configuration, dependency and artifac
   await stat(entry);
   await put("label.ts", 'export const label = "two";');
   await run(0, true);
+  await assert.rejects(stat(entry), { code: "ENOENT" });
   await configure("!");
   await run(0, true);
   assert.equal(await read("dist/index.html"), "two!");
@@ -88,6 +89,52 @@ test("plugin bundles refresh after source, configuration, dependency and artifac
   await run(1, true);
   await run(0);
   assert.equal(await read("dist/index.html"), "two!");
+});
+
+test("bundle collection preserves other outputs and unrelated files", async (t) => {
+  const { file, put, run } = await fixture(t);
+  const dir = file(".gustwind/plugins");
+  await Promise.all([run(0, true), run(0, true, "second")]);
+  const entries = async () => (await readdir(dir)).filter((name) => name.startsWith("plugin-"));
+  const original = await entries();
+  assert.equal(original.length, 1);
+  await put(".gustwind/plugins/unmanaged.mjs", "// mine");
+  await put("label.ts", 'export const label = "two";');
+  await run(0, true);
+  assert.equal((await entries()).length, 2);
+  await stat(path.join(dir, original[0]));
+  await run(0, true, "second");
+  assert.equal((await entries()).length, 1);
+  await assert.rejects(stat(path.join(dir, original[0])), { code: "ENOENT" });
+  await stat(path.join(dir, "unmanaged.mjs"));
+  await run(1, true);
+  await run(0, false, "second");
+  assert.equal((await entries()).length, 1);
+  await run(0, false);
+  assert.equal((await entries()).length, 0);
+});
+
+test("Pagefind sees copied HTML additions, edits and removals in the same build", async (t) => {
+  const { file, put, read, run, configure } = await fixture(t);
+  await configure("", true);
+  const config = JSON.parse(await read("plugins.json"));
+  config.plugins.unshift({ path: path.resolve("plugins/pagefind/mod.ts"), options: { writeUiAssets: false } });
+  await put("plugins.json", JSON.stringify(config));
+  await put("label.ts", `export const label = '<html lang="en"><body>Home</body></html>';`);
+  await mkdir(file("assets"));
+  const fragments = async () => (await readdir(file("dist/pagefind/fragment"))).sort();
+  await put("assets/extra.html", '<html lang="en"><body>Additional</body></html>');
+  await run(0);
+  const first = await fragments();
+  assert.equal(first.length, 2);
+  await put("assets/extra.html", '<html lang="en"><body>Replacement</body></html>');
+  await run(1);
+  const second = await fragments();
+  assert.equal(second.length, 2);
+  assert.notDeepEqual(second, first);
+  await rm(file("assets/extra.html"));
+  await run(0);
+  assert.equal((await fragments()).length, 1);
 });
 
 test("copy tasks repair changed files and remove only owned outputs", async (t) => {

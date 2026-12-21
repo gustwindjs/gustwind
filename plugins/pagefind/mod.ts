@@ -32,6 +32,18 @@ const plugin: Plugin<PagefindPluginOptions> = {
       outputDirectory,
     });
 
+    let recordOutputs: (() => Promise<void>) | undefined;
+    async function indexOutput() {
+      const directory = path.resolve(cwd, outputDirectory);
+      const generate = async () => getEmittedFiles(
+        await indexPagefindDirectory(cwd, outputDirectory), writeUiAssets,
+      );
+      if (!load.indexFile) return createPagefindWriteTasks(outputDirectory, await generate());
+      const result = await getCachedIndex(cwd, directory, writeUiAssets, load.indexFile, generate);
+      recordOutputs = result.recordOutputs;
+      return createPagefindWriteTasks(outputDirectory, result.files);
+    }
+
     return {
       sendMessages: ({ send }) => {
         getEmittedFiles(developmentFiles, writeUiAssets).forEach(({ path: file }) =>
@@ -43,16 +55,9 @@ const plugin: Plugin<PagefindPluginOptions> = {
           })
         );
       },
-      finishBuild: async () => {
-        const directory = path.resolve(cwd, outputDirectory);
-        const generate = async () => getEmittedFiles(
-          await indexPagefindDirectory(cwd, outputDirectory), writeUiAssets,
-        );
-        const files = load.indexFile
-          ? await getCachedIndex(cwd, directory, writeUiAssets, load.indexFile, generate)
-          : await generate();
-        return createPagefindWriteTasks(outputDirectory, files);
-      },
+      finishBuild: mode === "development" ? indexOutput : undefined,
+      afterWrite: mode === "production" ? indexOutput : undefined,
+      cleanUp: async () => { await recordOutputs?.(); },
     };
   },
 };

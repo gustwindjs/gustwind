@@ -21,6 +21,7 @@ import {
   clearIncrementalBuildCache,
   hashDependencyTasks,
   hashNormalizedDependencyTasks,
+  hashRouteFingerprint,
   normalizeDependencyTasks,
   packageDependencyTasks,
   readIncrementalBuildCache,
@@ -32,7 +33,7 @@ import {
 import { isDebugEnabled } from "../utilities/runtime.ts";
 import { runWithTaskLog } from "../utilities/taskLogContext.ts";
 import { withModuleSources } from "../utilities/moduleSource.ts";
-import { runWithConcurrency } from "../utilities/concurrency.ts";
+import { mapWithConcurrency, runWithConcurrency } from "../utilities/concurrency.ts";
 import type {
   BuildDiagnostics,
   MatchRoute,
@@ -585,6 +586,15 @@ async function finishNodeBuild({
     });
     await copier?.finish();
   });
+  if (buildInputs.plugins.some(({ api }) => api.afterWrite)) {
+    await timeBuildPhase(benchmark, "afterWrite", async () =>
+      runTaskQueue({
+        benchmark,
+        outputDirectory: config.outputDirectory,
+        tasks: await finishPlugins(buildInputs.plugins, buildInputs.routeOutputs, "afterWrite"),
+      })
+    );
+  }
 
   await timeBuildPhase(benchmark, "cleanupPlugins", () =>
     cleanUpPlugins(buildInputs.plugins, buildInputs.routes)
@@ -592,6 +602,10 @@ async function finishNodeBuild({
 
   if (config.incremental) {
     if (buildInputs.indexCache) {
+      if (await buildInputs.indexCache.droppedSnapshot("plugin-bundle:v2")) {
+        const { releasePluginBundles } = await import("./pluginBundles.ts");
+        await releasePluginBundles(config.cwd, buildInputs.indexCache);
+      }
       await timeBuildPhase(benchmark, "saveIndexCache", buildInputs.indexCache.save);
     }
     await timeBuildPhase(
@@ -715,18 +729,9 @@ async function runBuildTasks({
       return dependencies && fingerprint(JSON.stringify([pluginFingerprint, dependencies, assets]));
     })
     : null;
-  if (incrementalCache && incrementalCacheSource?.kind === "http") {
-    if (!globalFingerprint || incrementalCache.globalFingerprint !== globalFingerprint) {
-      incrementalCache = undefined;
-    } else {
-      const cache = incrementalCache;
-      const active = tasks.map(({ payload }) => payload.url).filter((url) => cache.routes[url]);
-      if (active.length) {
-        await timeBuildPhase(benchmark, "restoreCacheArchive", () =>
-          restoreIncrementalBuildCacheArchive(cache, incrementalCacheSource, outputDirectory, active)
-        );
-      }
-    }
+  if (incrementalCacheSource?.kind === "http" &&
+    (!globalFingerprint || incrementalCache?.globalFingerprint !== globalFingerprint)) {
+    incrementalCache = undefined;
   }
   let cacheHits = 0;
   let routesBuilt = 0;
@@ -753,14 +758,14 @@ async function runBuildTasks({
     return key;
   }
 
-  await runWithConcurrency(tasks, routeConcurrency, async (task) => {
+  function prepare(task: BuildTask) {
     // Shared data-source promises may log reads on a different route.
     const reuseBeforeMatch = Boolean(
       globalFingerprint && !buildDiagnostics?.dataSourceCache &&
       owner?.api.canReuseBeforeMatch?.(task.payload.url, owner.context),
     );
     const layoutKey = layoutFingerprint(task.payload.route.layout);
-    const result = await processBuildTask({
+    return prepareBuildTask({
       routeOutputs,
       benchmark,
       buildDiagnostics,
@@ -779,6 +784,25 @@ async function runBuildTasks({
       router,
       task,
     });
+  }
+
+  // Only HTTP archives require a barrier. Keep local builds pipelined and
+  // reuse each remote match, task log and collection tracker exactly once.
+  let plans: Awaited<ReturnType<typeof prepare>>[] | undefined;
+  if (incrementalCache?.archive && incrementalCacheSource?.kind === "http") {
+    const cache = incrementalCache;
+    plans = await timeBuildPhase(benchmark, "planCacheRestore", () =>
+      mapWithConcurrency(tasks, routeConcurrency, prepare)
+    );
+    const eligible = plans.filter((plan) => plan.eligible).map(({ options }) => options.task.payload.url);
+    if (eligible.length) {
+      await timeBuildPhase(benchmark, "restoreCacheArchive", () =>
+        restoreIncrementalBuildCacheArchive(cache, incrementalCacheSource, outputDirectory, eligible)
+      );
+    }
+  }
+  await runWithConcurrency(tasks, routeConcurrency, async (task, i) => {
+    const result = await processBuildTask(plans?.[i] ?? await prepare(task));
 
     cacheHits += result.cacheHit ? 1 : 0;
     routesBuilt += result.routeBuilt ? 1 : 0;
@@ -842,25 +866,9 @@ function trackRouteReads(
   };
 }
 
-async function processBuildTask({
-  routeOutputs,
-  benchmark,
-  buildDiagnostics,
-  cwd,
-  expanded,
-  globalFingerprint,
-  incrementalCache,
-  incrementalCacheEnabled,
-  incrementalCacheSource,
-  nextIncrementalCacheRoutes,
-  outputDirectory,
-  plugins,
-  rendererDependencyInfo,
-  reuseBeforeMatch,
-  routeExists,
-  router,
-  task,
-}: ProcessBuildTaskOptions): Promise<ProcessBuildTaskResult> {
+async function prepareBuildTask(options: ProcessBuildTaskOptions) {
+  const { benchmark, buildDiagnostics, cwd, expanded, globalFingerprint, incrementalCache,
+    reuseBeforeMatch, routeExists, router, task } = options;
   DEBUG &&
     console.log("node build - running task", task.type, task.payload.url);
   benchmark?.markTaskProcessed();
@@ -872,16 +880,25 @@ async function processBuildTask({
   const match = () => prepareRouteBuildInput(router, task, benchmark, diagnostics);
   const resolved = reuseBeforeMatch ? undefined : await match();
   const cacheRoute = resolved?.matchedRoute ?? task.payload.route;
+  const previous = incrementalCache?.routes[task.payload.url];
+  const eligible = !!previous && previous.fingerprint === await hashRouteFingerprint(
+    cwd, globalFingerprint, tracker ? tracker.snapshot(cacheRoute, previous.reads) : cacheRoute,
+    previous.dependencyTasks,
+  );
+  return { options, tracker, match, resolved, cacheRoute, eligible };
+}
+
+async function processBuildTask({
+  options, tracker, match, resolved, cacheRoute, eligible,
+}: Awaited<ReturnType<typeof prepareBuildTask>>): Promise<ProcessBuildTaskResult> {
+  const { routeOutputs, benchmark, buildDiagnostics, cwd, globalFingerprint, incrementalCache,
+    incrementalCacheEnabled, incrementalCacheSource, nextIncrementalCacheRoutes, outputDirectory,
+    plugins, rendererDependencyInfo, routeExists, router, task } = options;
   const cacheRestore = incrementalCache && await timeBuildPhase(benchmark, "cacheRestore", () =>
     restoreRouteBuildFromCache({
-      cwd,
-      globalFingerprint,
+      eligible,
       incrementalCache,
-      incrementalCacheEnabled,
       incrementalCacheSource,
-      matchedRoute: tracker
-        ? tracker.snapshot(cacheRoute, incrementalCache.routes[task.payload.url]?.reads)
-        : cacheRoute,
       nextIncrementalCacheRoutes,
       outputDirectory,
       url: task.payload.url,

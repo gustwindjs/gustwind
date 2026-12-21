@@ -82,6 +82,25 @@ async function remoteRestore(archive: Buffer) {
       restoreMs: report.phaseSummary.find(({ name }: { name: string }) => name === "restoreCacheArchive").durationMs,
     });
     requests.length = 0;
+    const shared = path.join(cwd, "components/Shared.html");
+    const original = await readFile(shared);
+    await writeFile(shared, "<footer>Changed on every page</footer>");
+    const missStart = performance.now();
+    await promisify(execFile)(process.execPath, [
+      path.join(root, "gustwind-node/cli.ts"), "--benchmark", "--output", "./miss",
+      "--incremental", "--cache-from", `http://127.0.0.1:${address.port}`,
+    ], { cwd });
+    const miss = JSON.parse(await readFile(path.join(cwd, "benchmark-results.json"), "utf8"));
+    assert.deepEqual(requests, ["/.gustwind/build-cache.json"]);
+    assert.equal(miss.routesBuilt, 1000);
+    assert.ok(miss.phaseSummary.some(({ name }: { name: string }) => name === "planCacheRestore"));
+    results.push({
+      name: "HTTP route misses", wallMs: Math.round(performance.now() - missStart),
+      buildMs: miss.totalDurationMs, rebuilt: miss.routesBuilt, reused: miss.cacheHits,
+      peakRssMB: Math.round(miss.peakMemoryRssBytes / 1e6),
+    });
+    await writeFile(shared, original);
+    requests.length = 0;
     await writeFile(path.join(cwd, "yarn.lock"), "# dependency change\n");
     const changedStart = performance.now();
     await promisify(execFile)(process.execPath, [

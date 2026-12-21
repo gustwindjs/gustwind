@@ -14,27 +14,30 @@ test("Pagefind reuses unchanged HTML, repairs files and invalidates on content, 
   const bundle = path.join(out, "pagefind");
   await mkdir(bundle, { recursive: true });
   let calls = 0;
-  async function build(ui = false) {
+  async function build(ui = false, expectFastPath = false) {
     const cache = createIndexCache(cwd, out);
-    const files = await getCachedIndex(cwd, out, ui, cache.forTasks([]), async () => {
+    const { files, recordOutputs } = await getCachedIndex(cwd, out, ui, cache.forTasks([]), async () => {
       calls++;
       return ["pagefind.js", calls === 1 ? "index.pf" : "updated.pf"].map((file) =>
         ({ path: file, content: Buffer.from(file) })
       );
     });
     for (const file of files) await writeFile(path.join(bundle, file.path), file.content);
+    if (expectFastPath) assert.equal(recordOutputs, undefined);
+    await recordOutputs?.();
     await cache.save();
     return files.map(({ path }) => path);
   }
   const page = path.join(out, "index.html");
   await writeFile(page, "one");
   await build();
-  assert.deepEqual(await build(), []);
+  assert.deepEqual(await build(false, true), []);
   await rm(path.join(bundle, "pagefind.js"));
   assert.deepEqual(await build(), ["pagefind.js"]);
-  await writeFile(path.join(bundle, "index.pf"), "bad");
+  await writeFile(path.join(bundle, "index.pf"), "corrupt!");
   assert.deepEqual(await build(), ["index.pf"]);
   assert.equal(calls, 1);
+  assert.deepEqual(await build(false, true), []);
   await writeFile(page, "two");
   await build();
   assert.equal(calls, 2);

@@ -13,12 +13,9 @@ import type {
 } from "../utilities/incrementalBuildCache.ts";
 
 type RestoreRouteBuildFromCacheOptions = {
-  cwd: string;
-  globalFingerprint: string | null;
+  eligible: boolean;
   incrementalCache?: IncrementalBuildCache;
-  incrementalCacheEnabled: boolean;
   incrementalCacheSource?: IncrementalBuildCacheSource;
-  matchedRoute: Route;
   nextIncrementalCacheRoutes: Record<string, IncrementalBuildRouteCacheEntry>;
   outputDirectory: string;
   url: string;
@@ -39,12 +36,9 @@ type UpdateRouteBuildCacheOptions = {
 };
 
 async function restoreRouteBuildFromCache({
-  cwd,
-  globalFingerprint,
+  eligible,
   incrementalCache,
-  incrementalCacheEnabled,
   incrementalCacheSource,
-  matchedRoute,
   nextIncrementalCacheRoutes,
   outputDirectory,
   url,
@@ -55,17 +49,7 @@ async function restoreRouteBuildFromCache({
     return false;
   }
 
-  const previousRouteFingerprint = await hashRouteFingerprint(
-    cwd,
-    globalFingerprint,
-    matchedRoute,
-    previousRouteCache.dependencyTasks,
-  );
-
-  if (
-    incrementalCacheEnabled && incrementalCacheSource &&
-    previousRouteFingerprint === previousRouteCache.fingerprint
-  ) {
+  if (eligible && incrementalCacheSource) {
     try {
       await restoreCachedOutputs(
         incrementalCacheSource,
@@ -83,7 +67,9 @@ async function restoreRouteBuildFromCache({
     return true;
   }
 
-  await clearCachedOutputs(outputDirectory, previousRouteCache.outputPaths);
+  if (incrementalCacheSource?.kind !== "http") {
+    await clearCachedOutputs(outputDirectory, previousRouteCache.outputPaths);
+  }
 
   return false;
 }

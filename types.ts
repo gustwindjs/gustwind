@@ -142,6 +142,10 @@ type PluginApi<C = Context> = {
   finishBuild?(
     options: { send: Send; pluginContext: C; routeOutputs?: ReadonlyMap<string, boolean | undefined> },
   ): Promise<Tasks | void> | Tasks | void;
+  // Node builds only, after finishBuild writes and copied-file cleanup.
+  afterWrite?(
+    options: { send: Send; pluginContext: C; routeOutputs?: ReadonlyMap<string, boolean | undefined> },
+  ): Promise<Tasks | void> | Tasks | void;
   // Generated asset names embedded in rendered pages.
   assetFingerprint?(): string | Promise<string>;
   // Optional cleanup for global operations that should happen only once per process
