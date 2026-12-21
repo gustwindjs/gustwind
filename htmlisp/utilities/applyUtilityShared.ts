@@ -1,12 +1,13 @@
 import { isObject } from "../../utilities/functional.ts";
 import type { Utilities, Utility } from "../../types.ts";
 import { isRawHtml, unwrapRawHtml } from "./rawHtml.ts";
+import { RenderError } from "./diagnostics.ts";
 
 export function assertSyncResult(value: unknown, kind: string, name: string) {
   if (value != null && typeof (value as PromiseLike<unknown>).then === "function") {
     // Observe rejections even though the sync caller gets a usage error.
     void Promise.resolve(value).catch(() => {});
-    throw new Error(`${kind} "${name}" returned a Promise in sync rendering`);
+    throw new RenderError(`${kind} "${name}" returned a Promise in sync rendering`);
   }
 }
 
@@ -27,9 +28,8 @@ function shouldResolveObject(value: unknown) {
 function getUtility(utilities: Utilities, value: Utility) {
   const foundUtility = utilities[value.utility];
 
-  if (!foundUtility) {
-    console.error({ utilities, value });
-    throw new Error("applyUtility - Matching utility was not found");
+  if (!Object.hasOwn(utilities, value.utility) || typeof foundUtility !== "function") {
+    throw new RenderError(`applyUtility - Matching utility was not found: "${value.utility}"`);
   }
 
   return foundUtility as (

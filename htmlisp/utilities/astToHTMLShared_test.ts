@@ -107,7 +107,7 @@ test("getComponentOrThrow rejects missing components", () => {
   });
 });
 
-test("getComponentOrThrow logs rendering context for missing components", () => {
+test("getComponentOrThrow keeps template source out of console logs", () => {
   const tag: Element = { type: "Missing", attributes: {}, children: [] };
   const ast = [tag];
   const parentAst = ["parent"];
@@ -127,7 +127,7 @@ test("getComponentOrThrow logs rendering context for missing components", () => 
     assert.throws(() => getComponentOrThrow(tag, renderContext));
   });
 
-  assert.deepEqual(calls, [[{ parentAst, ast }]]);
+  assert.deepEqual(calls, []);
 });
 
 test("isComponentTag accepts capitalized non-all-caps component names", () => {

@@ -4,6 +4,7 @@ import { assertSyncResult } from "./applyUtilityShared.ts";
 import { renderElement } from "./renderElement.ts";
 import { renderTextValue } from "./runtime.ts";
 import { escapedByDefault } from "./defaults.ts";
+import { frame } from "./diagnostics.ts";
 import { attributesFor, isStatic, templateFor } from "./template.ts";
 import {
   assertNamedSlots, createComponentProps, createForeachProps,
@@ -89,6 +90,19 @@ function renderTag(tag: string | Element, scope: Scope, local?: Context): Output
     return cachedMarkup(tag, template, scope.renderOptions);
   }
   const component = template?.component ?? isComponentTag(tag.type, scope.components);
+  try {
+    const output = dynamicTag(tag, scope, local, component, template);
+    if (typeof output === "string") return output;
+    return output.catch((error) => frame(error, tag.type, template?.source, template?.offset));
+  } catch (error) {
+    return frame(error, tag.type, template?.source, template?.offset);
+  }
+}
+
+function dynamicTag(
+  tag: Element, scope: Scope, local: Context | undefined, component: boolean,
+  template: ReturnType<typeof templateFor>,
+): Output {
   const entries = attributesFor(tag, template);
   const attrs = entries.length ? parseExpressions(
     entries, { context: scope.context ?? {}, props: scope.props ?? {}, local },

@@ -17,6 +17,9 @@ export function getAttributeBindings(values: Context, options?: HtmlispRenderOpt
   if (extra && typeof extra === "object") {
     for (const key of Object.keys(extra)) {
       if (isDirective(key) || !Object.hasOwn(values, key)) {
+        if (!key || /[\u0000-\u0020"'`=<>/]/.test(key)) {
+          throw new TypeError("Invalid dynamic attribute name");
+        }
         output += attribute(key, (extra as Context)[key], options);
       }
     }

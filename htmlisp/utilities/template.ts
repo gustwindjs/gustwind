@@ -3,6 +3,7 @@ import type { Element } from "../types.ts";
 import { parseBoundExpression } from "./parseBoundExpression.ts";
 import { parseForeachExpression } from "./parseForeachExpression.ts";
 import { isComponentTag } from "./astToHTMLShared.ts";
+import { BindingError } from "./diagnostics.ts";
 
 export type Call = {
   utility: string;
@@ -122,7 +123,7 @@ export function attributesFor(tag: Element, template?: Template) {
     } catch (cause) {
       if (!template) throw cause;
       const message = cause instanceof Error ? cause.message : String(cause);
-      throw new SyntaxError(`${message} (${name} on <${tag.type}> at ${location(template, name)})`, { cause });
+      throw new BindingError(`${message} (${name} on <${tag.type}> at ${location(template, name)})`, { cause });
     }
   }
   if (template) template.attributes = attributes;

@@ -76,7 +76,8 @@ test("utility arguments receive rendered children as strings", async () => {
       },
       utilities: {
         getLinkSuffix(href: string, children: string) {
-          return children + `<span>${href}</span>`;
+          assert.equal(typeof children, "string");
+          return raw(children + `<span>${href}</span>`);
         },
       },
     }),

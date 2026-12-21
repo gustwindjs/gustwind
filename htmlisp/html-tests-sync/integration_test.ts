@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { htmlispToHTMLSync } from "../mod.ts";
+import { htmlispToHTMLSync, raw } from "../mod.ts";
 
 test("head integration", async () => {
   assert.deepEqual(
@@ -70,7 +70,7 @@ test("full integration 1", async () => {
         MainFooter: "<div>footer</div>",
       },
       props: {
-        content: "<div>foobar</div>",
+        content: raw("<div>foobar</div>"),
       },
     }),
     `<!DOCTYPE html><html lang="en"><head><link rel="icon" href="demo"></link><link rel="preload" href="demo" as="style"></link><meta property="og:image" content="foobar/demo"></meta></head><body><div>nav</div><aside></aside><main><div>foobar</div></main><div>footer</div></body></html>`,
@@ -81,6 +81,7 @@ test("full integration 2", async () => {
   assert.deepEqual(
     await htmlispToHTMLSync({
       htmlInput: `<BaseLayout content="<div>foobar</div>" />`,
+      renderOptions: { escapeByDefault: false },
       context: { meta: { language: "en", title: "demo" } },
       components: {
         BaseLayout: `<!DOCTYPE html>

@@ -87,7 +87,7 @@ test("nested noops", async () => {
         id: "foo",
       },
     }),
-    `<h2 class="demo"><div>foobar</div><a href="#foo">🔗</a></h2>`,
+    `<h2 class="demo">&lt;div&gt;foobar&lt;/div&gt;<a href="#foo">🔗</a></h2>`,
   );
 });
 

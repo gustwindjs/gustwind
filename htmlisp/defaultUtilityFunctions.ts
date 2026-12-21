@@ -3,6 +3,7 @@ import { trim } from "../utilities/string.ts";
 import type { Context } from "./types.ts";
 import { raw } from "./utilities/rawHtml.ts";
 import { resolveScopedValue } from "./utilities/runtime.ts";
+import { RenderError } from "./utilities/diagnostics.ts";
 
 function id(s: unknown) {
   return s;
@@ -41,8 +42,7 @@ function getUtility(
   const ctx = get(this, c);
 
   if (!isObject(ctx)) {
-    console.error("get - context", this, "context key", c);
-    throw new Error("get - Found context is not an object");
+    throw new RenderError("get - Found context is not an object");
   }
 
   return get(ctx, key, defaultValue);

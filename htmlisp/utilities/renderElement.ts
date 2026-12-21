@@ -73,6 +73,9 @@ function renderOpenElement(
   }
 
   const renderedType = getRenderedType(type, parsedAttributes);
+  if (type === "noop" && !/^[A-Za-z][A-Za-z0-9._:-]*$/.test(renderedType)) {
+    throw new TypeError("Invalid dynamic tag name");
+  }
 
   return renderedType
     ? renderNormalElement(

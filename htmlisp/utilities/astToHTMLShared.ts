@@ -7,6 +7,7 @@ import type {
 } from "../types.ts";
 import type { Utilities } from "../../types.ts";
 import { raw } from "./rawHtml.ts";
+import { RenderError } from "./diagnostics.ts";
 
 // HTML raw-text elements do not decode character references. Preserve only
 // literal template source; &children bindings still use renderTextValue.
@@ -84,28 +85,19 @@ function createForeachProps(
   const loopProps: Context = {
     ...(props || {}),
     value: item,
+    ...(isPlainObjectItem(item) ? item : {}),
   };
-
-  assignObjectItemProps(loopProps, item);
-  assignAliasProp(loopProps, item, alias);
+  if (alias === "__proto__") {
+    Object.defineProperty(loopProps, alias, { value: item, enumerable: true, writable: true, configurable: true });
+  } else if (alias) {
+    loopProps[alias] = item;
+  }
 
   return loopProps;
 }
 
-function assignObjectItemProps(loopProps: Context, item: unknown) {
-  if (isPlainObjectItem(item)) {
-    Object.assign(loopProps, item);
-  }
-}
-
-function isPlainObjectItem(item: unknown) {
-  return item && typeof item === "object" && !Array.isArray(item);
-}
-
-function assignAliasProp(loopProps: Context, item: unknown, alias?: string) {
-  if (alias) {
-    loopProps[alias] = item;
-  }
+function isPlainObjectItem(item: unknown): item is object {
+  return item !== null && typeof item === "object" && !Array.isArray(item);
 }
 
 function getForeachItems(parsedAttributes: Context) {
@@ -116,10 +108,8 @@ function getForeachItems(parsedAttributes: Context) {
 
   delete parsedAttributes.foreach;
 
-  // TODO: Test this case
   if (!Array.isArray(items)) {
-    console.error(items);
-    throw new Error("foreach - Tried to iterate a non-array!");
+    throw new RenderError("foreach - Tried to iterate a non-array!");
   }
 
   return { alias, items };
@@ -128,12 +118,8 @@ function getForeachItems(parsedAttributes: Context) {
 function getComponentOrThrow(tag: Element, renderContext: RenderContext) {
   const foundComponent = renderContext.components?.[tag.type];
 
-  if (!foundComponent) {
-    console.error({
-      parentAst: renderContext.parentAst,
-      ast: renderContext.ast,
-    });
-    throw new Error(`Component "${tag.type}" was not found!`);
+  if (!foundComponent || !Object.hasOwn(renderContext.components!, tag.type)) {
+    throw new RenderError(`Component "${tag.type}" was not found!`);
   }
 
   return foundComponent;
@@ -218,7 +204,7 @@ function getSlotElements(tag: Element) {
 
 function assertNamedSlots(slots: [string | null, string | null][]) {
   if (!slots.every((s) => s[0])) {
-    throw new Error(`Slot is missing a name!`);
+    throw new RenderError(`Slot is missing a name!`);
   }
 }
 

@@ -674,9 +674,11 @@ function withRenderContext(
     return error;
   }
 
+  const [message, ...trace] = error.message.split("\n");
   return new Error(
-    `${error.message} while rendering layout "${layout}" for url "${url}"` +
-      (error.message.includes("was not found") ? ". Check component names and configured directories." : ""),
+    [`${message} while rendering layout "${layout}" for url "${url}"` +
+      (message.includes("was not found") ? ". Check component names and configured directories." : ""),
+      ...trace].join("\n"),
     { cause: error },
   );
 }

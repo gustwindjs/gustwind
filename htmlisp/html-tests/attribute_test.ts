@@ -75,7 +75,7 @@ test("element with single quotes in an attribute", async () => {
     await htmlispToHTML({
       htmlInput: `<div title="b'a'r" alt="foo">foo</div>`,
     }),
-    `<div title="b'a'r" alt="foo">foo</div>`,
+    `<div title="b&#39;a&#39;r" alt="foo">foo</div>`,
   );
 });
 
@@ -88,6 +88,6 @@ test("element with ' attributes", async () => {
     <div x="compileHTML(state.code)"></div>
   </div>`,
     }),
-    `<div example="<a &href=\"(concat / foobar)\">Link goes here</a>"><div x="compileHTML(state.code)"></div></div>`,
+    `<div example="&lt;a &amp;href=&quot;(concat / foobar)&quot;&gt;Link goes here&lt;/a&gt;"><div x="compileHTML(state.code)"></div></div>`,
   );
 });

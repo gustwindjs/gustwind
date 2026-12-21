@@ -2,6 +2,50 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { compile, htmlispToHTML, htmlispToHTMLSync } from "../mod.ts";
 
+test("dynamic names reject separators while data and slot text escape once", async () => {
+  for (const [htmlInput, value] of [
+    ['<noop &type="value" />', 'a title="extra"'],
+    ['<p &attrs="value" />', { "two names": true }],
+    ['<p &attrs="value" />', { 'a"': "x" }],
+  ] as const) {
+    const template = compile(htmlInput);
+    const options = { context: { value } };
+    assert.throws(() => template.renderSync(options), /Invalid dynamic/);
+    await assert.rejects(template.render(options), /Invalid dynamic/);
+  }
+  const template = compile('<Card><slot name="body"><noop &type="tag" &attrs="attrs" &children="text" /></slot></Card>');
+  const options = {
+    context: { tag: "x-label", attrs: { "aria-label": '"<&' }, text: "<&" },
+    components: { Card: '<div &children="body" />' },
+  };
+  const expected = '<div><x-label aria-label="&quot;&lt;&amp;">&lt;&amp;</x-label></div>';
+  assert.equal(template.renderSync(options), expected);
+  assert.equal(await template.render(options), expected);
+});
+
+test("renderer errors trace component calls without changing utility exceptions", async () => {
+  const template = compile("<Outer />");
+  const components = { Outer: "\n<Inner />", Inner: '<p &children="(missing)" />' };
+  const trace = /"missing".*?\n  in <p> at line 1, column 1\n  in <Inner> at line 2, column 1\n  in <Outer>/;
+  assert.throws(() => template.renderSync({ components }), trace);
+  await assert.rejects(template.render({ components }), trace);
+  const failure = Object.freeze(new Error("user failure"));
+  const utilities = { missing() { throw failure; } };
+  assert.throws(() => template.renderSync({ components, utilities }), (e) => e === failure);
+  await assert.rejects(template.render({ components, utilities }), (e) => e === failure);
+});
+
+test("recursive components and render expressions stop at the invocation limit", async () => {
+  const source = '<fragment &children="(render (get context source))" />';
+  for (const options of [
+    { htmlInput: "<Loop />", components: { Loop: "<Loop />" } },
+    { htmlInput: source, context: { source } },
+  ]) {
+    assert.throws(() => htmlispToHTMLSync(options), /template nesting exceeds/);
+    await assert.rejects(htmlispToHTML(options), /template nesting exceeds/);
+  }
+});
+
 test("strict compilation detects incomplete source even after permissive parsing", () => {
   const htmlInput = "<p>text</wrong>";
   assert.equal(htmlispToHTMLSync({ htmlInput }), "<p>text</p>");
