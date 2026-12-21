@@ -5,15 +5,18 @@ import type { createBuildBenchmark } from "../utilities/buildBenchmark.ts";
 import { stripVoidElementClosers } from "../utilities/stripVoidElementClosers.ts";
 import { toRelativeOutputPath } from "../utilities/incrementalBuildCache.ts";
 import { executeTask } from "./buildTasks.ts";
+import type { generatedAssets } from "../utilities/generatedAssets.ts";
 
 async function runTaskQueue({
   benchmark,
   copy,
+  generated,
   outputDirectory,
   tasks,
 }: {
   benchmark?: ReturnType<typeof createBuildBenchmark>;
   copy?: (payload: Extract<Tasks[number], { type: "copyFiles" }>["payload"]) => Promise<void>;
+  generated?: ReturnType<typeof generatedAssets>;
   outputDirectory: string;
   tasks: Tasks;
 }): Promise<void> {
@@ -22,6 +25,13 @@ async function runTaskQueue({
       throw new Error("runTaskQueue does not support build tasks");
     }
 
+    if (generated && (task.type === "writeFile" || task.type === "writeTextFile")) {
+      const { outputDirectory: root, file, data } = task.payload;
+      if (!root.endsWith(".html") && await generated.write(path.join(root, file), data)) {
+        benchmark?.markTaskProcessed();
+        continue;
+      }
+    }
     if (task.type === "copyFiles" && copy) {
       benchmark?.markTaskProcessed();
       await copy(task.payload);

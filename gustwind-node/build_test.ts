@@ -1195,6 +1195,12 @@ export const plugin = {
     await writeFile(path.join(cwd, "docs.txt"), "edited docs");
     assert.equal((await remote()).routesBuilt, 2);
     assert.deepEqual(requestedPaths, [".gustwind/build-cache.json"]);
+    // Exercise the file-backed tar reader and multiple offsets.
+    await writeFile(path.join(cwd, "home.txt"), "x".repeat(4 * 1024 ** 2));
+    await buildNode({ cwd, outputDirectory, pluginDefinitions, routeConcurrency: 1, cacheArchive: true });
+    requestedPaths.length = 0;
+    assert.equal((await remote()).cacheHits, 2);
+    assert.deepEqual(requestedPaths, [".gustwind/build-cache.json", ".gustwind/build-cache.tar.br"]);
   } finally {
     globalThis.fetch = originalFetch;
     await rm(cwd, { recursive: true, force: true });

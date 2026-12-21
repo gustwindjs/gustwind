@@ -12,7 +12,7 @@ export {
   validateCachedOutputs,
   readIncrementalBuildCache,
   removeDeletedRouteOutputs,
-  restoreIncrementalBuildCacheArchive,
+  prepareIncrementalBuildCacheArchive,
   restoreCachedOutputs,
   toRelativeOutputPath,
   writeIncrementalBuildCache,

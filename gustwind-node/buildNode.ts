@@ -26,14 +26,14 @@ import {
   packageDependencyTasks,
   readIncrementalBuildCache,
   removeDeletedRouteOutputs,
-  restoreIncrementalBuildCacheArchive,
+  prepareIncrementalBuildCacheArchive,
   withDependencyCache,
   writeIncrementalBuildCache,
 } from "../utilities/incrementalBuildCache.ts";
 import { isDebugEnabled } from "../utilities/runtime.ts";
 import { runWithTaskLog } from "../utilities/taskLogContext.ts";
 import { withModuleSources } from "../utilities/moduleSource.ts";
-import { mapWithConcurrency, runWithConcurrency } from "../utilities/concurrency.ts";
+import { runWithConcurrency } from "../utilities/concurrency.ts";
 import type {
   BuildDiagnostics,
   MatchRoute,
@@ -56,6 +56,7 @@ import {
 import { runTaskQueue, writeRenderedPage } from "./buildRenderOutput.ts";
 import { createIndexCache } from "./indexCache.ts";
 import { createAssetCopier } from "./copyAssets.ts";
+import { generatedAssets, withGeneratedAssets } from "../utilities/generatedAssets.ts";
 import { hasNoindexRobotsMeta } from "../utilities/robots.ts";
 import {
   restoreRouteBuildFromCache,
@@ -184,9 +185,10 @@ async function buildNode(options: BuildNodeOptions): Promise<BuildNodeResult> {
   const releaseBuildLock = await acquireBuildLock(config.outputDirectory);
 
   try {
-    return config.incremental
+    return config.indexCache
       ? await withDependencyCache(
-        () => runNodeBuild(config), config.indexCache?.digests, config.indexCache?.forTasks(),
+        () => withGeneratedAssets(config.indexCache!, () => runNodeBuild(config)),
+        config.indexCache.digests, config.indexCache.forTasks(),
         config.indexCache?.rememberOutput,
       )
       : await withModuleSources(() => runNodeBuild(config));
@@ -524,6 +526,7 @@ async function runPrepareAndRouterTasks(
     benchmark,
     outputDirectory: config.outputDirectory,
     tasks: buildInputs.prepareTasks.concat(buildInputs.routerTasks),
+    generated: generatedAssets(),
   });
 }
 
@@ -581,10 +584,12 @@ async function finishNodeBuild({
     await runTaskQueue({
       benchmark,
       copy: copier?.copy,
+      generated: generatedAssets(),
       outputDirectory: config.outputDirectory,
       tasks: await finishPlugins(buildInputs.plugins, buildInputs.routeOutputs),
     });
     await copier?.finish();
+    await generatedAssets()?.finishPhase();
   });
   if (buildInputs.plugins.some(({ api }) => api.afterWrite)) {
     await timeBuildPhase(benchmark, "afterWrite", async () =>
@@ -592,10 +597,12 @@ async function finishNodeBuild({
         benchmark,
         outputDirectory: config.outputDirectory,
         tasks: await finishPlugins(buildInputs.plugins, buildInputs.routeOutputs, "afterWrite"),
+        generated: generatedAssets(),
       })
     );
   }
 
+  await generatedAssets()?.finishPhase();
   await timeBuildPhase(benchmark, "cleanupPlugins", () =>
     cleanUpPlugins(buildInputs.plugins, buildInputs.routes)
   );
@@ -786,23 +793,11 @@ async function runBuildTasks({
     });
   }
 
-  // Only HTTP archives require a barrier. Keep local builds pipelined and
-  // reuse each remote match, task log and collection tracker exactly once.
-  let plans: Awaited<ReturnType<typeof prepare>>[] | undefined;
-  if (incrementalCache?.archive && incrementalCacheSource?.kind === "http") {
-    const cache = incrementalCache;
-    plans = await timeBuildPhase(benchmark, "planCacheRestore", () =>
-      mapWithConcurrency(tasks, routeConcurrency, prepare)
-    );
-    const eligible = plans.filter((plan) => plan.eligible).map(({ options }) => options.task.payload.url);
-    if (eligible.length) {
-      await timeBuildPhase(benchmark, "restoreCacheArchive", () =>
-        restoreIncrementalBuildCacheArchive(cache, incrementalCacheSource, outputDirectory, eligible)
-      );
-    }
-  }
-  await runWithConcurrency(tasks, routeConcurrency, async (task, i) => {
-    const result = await processBuildTask(plans?.[i] ?? await prepare(task));
+  const closeArchive = incrementalCache && incrementalCacheSource &&
+    prepareIncrementalBuildCacheArchive(incrementalCache, incrementalCacheSource,
+      (fn) => timeBuildPhase(benchmark, "restoreCacheArchive", fn));
+  async function run(task: BuildTask) {
+    const result = await processBuildTask(await prepare(task));
 
     cacheHits += result.cacheHit ? 1 : 0;
     routesBuilt += result.routeBuilt ? 1 : 0;
@@ -815,7 +810,20 @@ async function runBuildTasks({
       totalRoutes: tasks.length,
       url: task.payload.url,
     });
-  });
+  }
+  try {
+    if (closeArchive) {
+      // Drain in-flight readers before closing the shared temporary file.
+      let failure: { error: unknown } | undefined;
+      await runWithConcurrency(tasks, routeConcurrency, async (task) => {
+        if (failure) return;
+        try { await run(task); } catch (error) { failure ??= { error }; }
+      });
+      if (failure) throw failure.error;
+    } else await runWithConcurrency(tasks, routeConcurrency, run);
+  } finally {
+    await closeArchive?.();
+  }
 
   return { cacheHits, nextIncrementalCacheRoutes, routesBuilt, globalFingerprint };
 }

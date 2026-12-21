@@ -1,5 +1,6 @@
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
+import { generatedAssets } from "./generatedAssets.ts";
 import {
   copyFile,
   mkdir,
@@ -94,6 +95,7 @@ async function restorePersistentAssets(
     );
     const targetPath = path.join(outputDirectory, relativePath);
 
+    if (await generatedAssets()?.clientAsset(sourcePath, targetPath)) continue;
     await mkdir(path.dirname(targetPath), { recursive: true });
     await copyFile(sourcePath, targetPath);
   }
@@ -137,6 +139,7 @@ async function writePersistentAssets(
 
     await mkdir(path.dirname(targetPath), { recursive: true });
     await copyFile(sourcePath, targetPath);
+    await generatedAssets()?.clientAsset(targetPath, sourcePath, true);
   }
 }
 

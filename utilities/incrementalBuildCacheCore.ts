@@ -4,12 +4,15 @@ import { fingerprint } from "./buildCache.ts";
 import { readModuleSource, withModuleSources } from "./moduleSource.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { findPackageJSON, isBuiltin } from "node:module";
+import { tmpdir } from "node:os";
 import { createReadStream, createWriteStream, type Dirent } from "node:fs";
 import { pipeline } from "node:stream/promises";
 import { constants, createBrotliCompress, createBrotliDecompress } from "node:zlib";
 import {
   cp,
   mkdir,
+  mkdtemp,
+  open,
   readFile,
   readdir,
   rename,
@@ -74,7 +77,7 @@ type IncrementalBuildCacheSource =
       rootDirectory: string;
     }
   | {
-      archiveRestored?: boolean;
+      readArchive?: (name: string) => Promise<Buffer | undefined>;
       verified?: Map<string, { stamp: string; digest: string }>;
       kind: "http";
       rootUrl: string;
@@ -133,13 +136,18 @@ async function fetchCacheSourceFile(
 }
 
 type RememberOutput = (name: string, stamp: string, digest: string) => Promise<boolean>;
-const dependencyCache = new AsyncLocalStorage<{
+type DependencyCache = {
+  indexFile?: LoadApi["indexFile"];
   packages: Map<string, Promise<string>>;
   rememberOutput?: RememberOutput;
   digests?: ReadonlyMap<string, string>;
   hashes: Map<string, Promise<string | null>>;
   collections: WeakMap<object, string>;
-}>();
+};
+// Plugins compiled separately from the CLI still share this build's digests.
+const storageKey = Symbol.for("gustwind.dependencyCache.v1");
+const shared = globalThis as typeof globalThis & { [storageKey]?: AsyncLocalStorage<DependencyCache> };
+const dependencyCache = shared[storageKey] ??= new AsyncLocalStorage<DependencyCache>();
 
 function withDependencyCache<T>(
   build: () => Promise<T>,
@@ -148,7 +156,10 @@ function withDependencyCache<T>(
   rememberOutput?: RememberOutput,
 ) {
   return withModuleSources(() =>
-    dependencyCache.run({ hashes: new Map(), packages: new Map(), collections: new WeakMap(), digests, rememberOutput }, build),
+    dependencyCache.run({
+      hashes: new Map(), packages: new Map(), collections: new WeakMap(),
+      digests, rememberOutput, indexFile: indexModule,
+    }, build),
     indexModule,
   );
 }
@@ -196,7 +207,9 @@ async function hashDependencyTask(cwd: string, task: DependencyTask, route: bool
   const cached = hashes?.get(key);
   if (cached) return cached;
 
-  const pending = listing
+  const pending = task.type === "readTextFile" && task.payload.type === "dependencies"
+    ? hashFile(dependencyPath, true)
+    : listing
     ? hashDirectory(dependencyPath, listing)
     : hashDependency(dependencyPath);
   hashes?.set(key, pending);
@@ -384,10 +397,6 @@ async function restoreCachedOutputs(
   outputDirectory: string,
   outputPaths: string[],
 ) {
-  if (cacheSource.kind === "http" && cacheSource.archiveRestored) {
-    return;
-  }
-
   for (const outputPath of outputPaths) {
     if (shouldSkipCacheRestore(cacheSource, outputDirectory)) {
       continue;
@@ -423,7 +432,17 @@ async function restoreCachedOutput(
     return;
   }
 
-  await writeFile(targetPath, await fetchCachedOutput(cacheSource, outputPath));
+  const data = await cacheSource.readArchive?.(toTarPath(outputPath));
+  if (!data) {
+    await writeFile(targetPath, await fetchCachedOutput(cacheSource, outputPath));
+    return;
+  }
+  await writeFile(targetPath, data);
+  cacheSource.verified ??= new Map();
+  cacheSource.verified.set(toTarPath(outputPath), {
+    stamp: await outputStamp(targetPath, data.length),
+    digest: createHash("sha256").update(data).digest("hex"),
+  });
 }
 
 function toRelativeOutputPath(outputDirectory: string, outputPath: string) {
@@ -481,40 +500,28 @@ async function writeIncrementalBuildCache(
   } satisfies CacheManifest) + "\n");
 }
 
-async function restoreIncrementalBuildCacheArchive(
+function prepareIncrementalBuildCacheArchive(
   cache: IncrementalBuildCache,
   cacheSource: IncrementalBuildCacheSource,
-  outputDirectory: string,
-  activeRoutes: string[],
+  measure: <T>(fn: () => Promise<T>) => Promise<T>,
 ) {
-  if (
-    cacheSource.kind !== "http" ||
-    cacheSource.archiveRestored ||
-    !isSupportedCacheArchive(cache.archive)
-  ) {
-    return false;
-  }
-
-  try {
-    const archive = await fetchCacheSourceFile(cacheSource, cache.archive.path);
-
-    if (hashArchive(archive) !== cache.archive.hash) {
-      return false;
-    }
-
-    const wanted = new Map<string, { size: number; digest: string }>();
-    for (const url of activeRoutes) {
-      const route = cache.routes[url];
-      if (!route) continue;
-      for (const name of route.outputPaths) wanted.set(toTarPath(name), route.outputMetadata[name]);
-    }
-    cacheSource.verified = await extractTarBrotliArchive(archive, outputDirectory, wanted);
-    cacheSource.archiveRestored = true;
-
-    return true;
-  } catch {
-    return false;
-  }
+  const descriptor = cache.archive;
+  if (cacheSource.kind !== "http" || !isSupportedCacheArchive(descriptor)) return;
+  // The first eligible route starts one download. Workers can release their
+  // matched contexts immediately after each hit or fallback render.
+  let pending: Promise<Awaited<ReturnType<typeof openTarArchive>> | undefined> | undefined;
+  cacheSource.readArchive = async (name) => {
+    pending ??= measure(async () => {
+      const archive = await fetchCacheSourceFile(cacheSource, descriptor.path);
+      if (hashArchive(archive) !== descriptor.hash) return;
+      return openTarArchive(archive, getArchiveEntries(cache.routes));
+    }).catch(() => undefined);
+    return (await pending)?.read(name);
+  };
+  return async () => {
+    delete cacheSource.readArchive;
+    await (await pending)?.close();
+  };
 }
 
 async function archiveMatches(outputDirectory: string, expected: string) {
@@ -688,82 +695,67 @@ function createTarPadding(size: number) {
   return Buffer.alloc(padding);
 }
 
-async function extractTarBrotliArchive(
-  archive: Buffer,
-  outputDirectory: string,
-  wanted: Map<string, { size: number; digest: string }>,
-) {
-  const verified = new Map<string, { stamp: string; digest: string }>();
-  const decoder = createBrotliDecompress({ chunkSize: 64 * 1024 });
-  const chunks = decoder[Symbol.asyncIterator]();
-  let rest: Buffer = Buffer.alloc(0);
-  async function take(size: number, skip = false) {
-    const parts: Buffer[] = [];
-    while (size > 0) {
-      if (!rest.length) {
-        const next = await chunks.next();
-        if (next.done) throw new Error("Truncated cache archive");
-        rest = next.value;
-      }
-      const length = Math.min(size, rest.length);
-      if (!skip) parts.push(rest.subarray(0, length));
-      rest = rest.subarray(length);
-      size -= length;
+async function openTarArchive(archive: Buffer, entries: ArchiveEntry[]) {
+  // tarChunks emits sorted, padded records. Index their offsets from the
+  // manifest and check the actual header before returning any bytes.
+  const locations = new Map<string, { offset: number; size: number }>();
+  let length = 0;
+  for (const { name, size } of entries) {
+    if (!Number.isSafeInteger(size) || size < 0) throw new Error("Invalid output size");
+    locations.set(toTarPath(name), { offset: length, size });
+    length += TAR_BLOCK_SIZE * (1 + Math.ceil(size / TAR_BLOCK_SIZE));
+  }
+  length += TAR_BLOCK_SIZE * 2;
+  let directory: string | undefined;
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  const memory = length <= 4 * 1024 ** 2 ? Buffer.alloc(length) : undefined;
+  async function close() {
+    try {
+      await handle?.close();
+    } finally {
+      if (directory) await rm(directory, { recursive: true, force: true });
     }
-    return parts.length === 1 ? parts[0] : Buffer.concat(parts);
   }
-
-  const batch: { name: string; data: Buffer; digest: string }[] = [];
-  let bytes = 0;
-  async function flush() {
-    // Settle all writes before falling back to individual HTTP requests.
-    const results = await Promise.allSettled(batch.map(async ({ name, data, digest }) => {
-      const file = path.join(outputDirectory, name);
-      await mkdir(path.dirname(file), { recursive: true });
-      await writeFile(file, data);
-      verified.set(name, { stamp: await outputStamp(file, data.length), digest });
-    }));
-    for (const result of results) if (result.status === "rejected") throw result.reason;
-    batch.length = 0;
-    bytes = 0;
-  }
-
-  decoder.end(archive);
   try {
-    while (true) {
-      const header = await take(TAR_BLOCK_SIZE);
-      if (isEmptyTarBlock(header)) break;
-      const name = readTarPath(header);
-      const size = readTarOctal(header, 124, 12);
-      if (!Number.isSafeInteger(size) || size < 0 || !isSafeRelativeOutputPath(name) ||
-        (header[156] !== 0 && header[156] !== TAR_TYPE_FILE.charCodeAt(0))) {
-        throw new Error("Invalid cache archive entry");
-      }
-      const expected = wanted.get(name);
-      if (expected) {
-        if (size !== expected.size) throw new Error("Incorrect archive entry size");
-        if (batch.length >= 16 || bytes + size > 4 * 1024 ** 2) await flush();
-        const data = await take(size);
-        const digest = createHash("sha256").update(data).digest("hex");
-        if (digest !== expected.digest) throw new Error("Incorrect archive entry digest");
-        batch.push({ name, data, digest });
-        bytes += size;
-        wanted.delete(name);
-      } else {
-        await take(size, true);
-      }
-      await take((TAR_BLOCK_SIZE - size % TAR_BLOCK_SIZE) % TAR_BLOCK_SIZE, true);
+    if (!memory) {
+      directory = await mkdtemp(path.join(tmpdir(), "gustwind-archive-"));
+      handle = await open(path.join(directory, "outputs.tar"), "wx+", 0o600);
     }
-    if (wanted.size) throw new Error("Missing cache archive entries");
-    await flush();
-    return verified;
-  } finally {
-    decoder.destroy();
+    let written = 0;
+    await pipeline([archive], createBrotliDecompress({ chunkSize: 65536 }), async (chunks) => {
+      for await (const chunk of chunks) {
+        if (written + chunk.length > length) throw new Error("Oversized cache archive");
+        if (memory) memory.set(chunk, written);
+        else await handle!.writeFile(chunk);
+        written += chunk.length;
+      }
+    });
+    if (written !== length) throw new Error("Incomplete cache archive");
+    return { close, read };
+  } catch (error) {
+    await close();
+    throw error;
   }
-}
 
-function isEmptyTarBlock(block: Buffer) {
-  return block.every((value) => value === 0);
+  async function read(name: string) {
+    const location = locations.get(name);
+    if (!location) return;
+    const { offset, size } = location;
+    const count = TAR_BLOCK_SIZE + size;
+    const record = memory?.subarray(offset, offset + count) ?? Buffer.alloc(count);
+    if (handle) {
+      let pos = 0;
+      while (pos < count) {
+        const { bytesRead } = await handle.read(record, pos, count - pos, offset + pos);
+        if (!bytesRead) return;
+        pos += bytesRead;
+      }
+    }
+    const header = record.subarray(0, TAR_BLOCK_SIZE);
+    if (readTarPath(header) !== name || readTarOctal(header, 124, 12) !== size ||
+      header[156] !== TAR_TYPE_FILE.charCodeAt(0)) return;
+    return record.subarray(TAR_BLOCK_SIZE);
+  }
 }
 
 function readTarPath(header: Buffer) {
@@ -874,14 +866,21 @@ async function collectDirectoryEntryFiles(
   }
 }
 
-async function hashFile(filePath: string | null): Promise<string | null> {
+async function hashFile(filePath: string | null, persist = false): Promise<string | null> {
   if (!filePath) {
     return null;
   }
 
-  const indexed = dependencyCache.getStore()?.digests?.get(filePath);
+  const cache = dependencyCache.getStore();
+  const indexed = cache?.digests?.get(filePath);
   if (indexed) return indexed;
   try {
+    if (persist && cache?.indexFile && cache.digests) {
+      // indexFile records a digest of the original bytes, including binary locks.
+      await cache.indexFile(filePath, "dependency:bytes:v1", () => null);
+      const digest = cache.digests.get(filePath);
+      if (digest) return digest;
+    }
     return createHash("sha256")
       .update(await readFile(filePath))
       .digest("hex");
@@ -986,7 +985,7 @@ async function packageDigest(name: string, importer: string) {
   const cache = dependencyCache.getStore()?.packages;
   const known = cache?.get(manifest);
   if (known) return known;
-  const pending = hashFile(manifest).then((digest) => digest ?? "(missing)");
+  const pending = hashFile(manifest, true).then((digest) => digest ?? "(missing)");
   cache?.set(manifest, pending);
   return pending;
 }
@@ -1164,7 +1163,7 @@ export {
   validateCachedOutputs,
   readIncrementalBuildCache,
   removeDeletedRouteOutputs,
-  restoreIncrementalBuildCacheArchive,
+  prepareIncrementalBuildCacheArchive,
   restoreCachedOutputs,
   toRelativeOutputPath,
   writeIncrementalBuildCache,

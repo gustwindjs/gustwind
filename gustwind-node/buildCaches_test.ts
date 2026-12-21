@@ -65,6 +65,11 @@ test("installed module metadata and project lockfiles invalidate cached pages", 
   await run(1);
   await rm(file("pnpm-lock.yaml"));
   await run(0);
+  await writeFile(file("bun.lockb"), Buffer.from([255]));
+  await run(0);
+  await run(1);
+  await writeFile(file("bun.lockb"), Buffer.from([254]));
+  await run(0);
 });
 
 test("plugin bundles refresh after source, configuration, dependency and artifact changes", async (t) => {
@@ -135,6 +140,43 @@ test("Pagefind sees copied HTML additions, edits and removals in the same build"
   await rm(file("assets/extra.html"));
   await run(0);
   assert.equal((await fragments()).length, 1);
+  await run(1);
+  await put("dist/pagefind/unrelated", "mine");
+  await configure("", true);
+  await run(0);
+  assert.deepEqual(await fragments(), []);
+  assert.equal(await read("dist/pagefind/unrelated"), "mine");
+});
+
+test("generated tasks skip unchanged writes, repair damage and release only intact files", async (t) => {
+  const { file, put, read, run, configure } = await fixture(t);
+  await put("assets.ts", `
+    export const plugin = {
+      meta: { name: "assets", description: "fixture" },
+      init({ outputDirectory }) {
+        return { finishBuild: () => ["a", "b", "c"].map(file => ({
+          type: "writeTextFile", payload: { outputDirectory, file, data: "original" },
+        })) };
+      },
+    };`);
+  const config = JSON.parse(await read("plugins.json"));
+  config.plugins.push({ path: "./assets.ts", options: {} });
+  await put("plugins.json", JSON.stringify(config));
+  await run(0, true);
+  const modified = async () => (await stat(file("dist/a"), { bigint: true })).mtimeNs;
+  const before = await modified();
+  await put("dist/b", "tampered");
+  await rm(file("dist/c"));
+  await run(1, true);
+  assert.equal(await modified(), before);
+  assert.equal(await read("dist/b"), "original");
+  assert.equal(await read("dist/c"), "original");
+  await put("dist/c", "user edit");
+  await configure();
+  await run(0);
+  await assert.rejects(stat(file("dist/a")), { code: "ENOENT" });
+  await assert.rejects(stat(file("dist/b")), { code: "ENOENT" });
+  assert.equal(await read("dist/c"), "user edit");
 });
 
 test("copy tasks repair changed files and remove only owned outputs", async (t) => {

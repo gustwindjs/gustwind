@@ -1,11 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 import { deserialize, serialize } from "node:v8";
 import type { IndexFile } from "pagefind";
 import type { LoadApi } from "../../types.ts";
 import { fingerprint } from "../../utilities/buildCache.ts";
 import { mapWithConcurrency } from "../../utilities/concurrency.ts";
+import { generatedAssets } from "../../utilities/generatedAssets.ts";
 
 type Metadata = { key: string; snapshot: string; outputs: [string, string][] };
 
@@ -54,7 +56,8 @@ export async function getCachedIndex(
     [file, await indexFile(path.join(output, file), "pagefind:html:v1", fingerprint)]
   );
   const manifest = new URL("../package.json", import.meta.resolve("pagefind"));
-  const { version } = JSON.parse(await readFile(manifest, "utf8"));
+  const version = await indexFile(fileURLToPath(manifest), "pagefind:version:v1",
+    (text) => JSON.parse(text).version);
   const key = fingerprint(JSON.stringify([version, writeUiAssets, pages]));
   const file = path.join(cwd, ".gustwind", "pagefind", fingerprint(output) + ".bin");
   const sidecar = file + ".json";
@@ -66,8 +69,13 @@ export async function getCachedIndex(
     const valid = await mapWithConcurrency(previous.outputs, 16, async ([name, old]) =>
       old === await stamp(target(name)).catch(() => undefined)
     );
+    previous.outputs.forEach(([name, current], i) => {
+      if (valid[i]) {
+        unchanged.add(name);
+        generatedAssets()?.retain(target(name), current);
+      }
+    });
     if (valid.every(Boolean)) return { files: [], recordOutputs: undefined };
-    previous.outputs.forEach(([name], i) => { if (valid[i]) unchanged.add(name); });
   }
   // Record stamps only once the build has actually written the returned tasks.
   function record(names: string[]) {
@@ -83,7 +91,9 @@ export async function getCachedIndex(
     const changed = await mapWithConcurrency(cached.files, 16, async ({ path: name, content }) => {
       if (unchanged.has(name)) return false;
       const current = await readFile(target(name)).catch(() => undefined);
-      return !current?.equals(content);
+      if (!current?.equals(content)) return true;
+      generatedAssets()?.retain(target(name), await stamp(target(name)));
+      return false;
     });
     return {
       files: cached.files.filter((_, i) => changed[i]),
@@ -93,7 +103,7 @@ export async function getCachedIndex(
 
   const files = await generate();
   const oldNames = cached?.files.map(({ path }) => path) ?? previous?.outputs.map(([name]) => name);
-  if (oldNames) {
+  if (oldNames && !generatedAssets()) {
     // Drop old content-addressed fragments, leaving unrelated files alone.
     const current = new Set(files.map(({ path }) => path));
     const removed = oldNames.filter((name) => !current.has(name));

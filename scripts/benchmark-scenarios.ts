@@ -93,7 +93,7 @@ async function remoteRestore(archive: Buffer) {
     const miss = JSON.parse(await readFile(path.join(cwd, "benchmark-results.json"), "utf8"));
     assert.deepEqual(requests, ["/.gustwind/build-cache.json"]);
     assert.equal(miss.routesBuilt, 1000);
-    assert.ok(miss.phaseSummary.some(({ name }: { name: string }) => name === "planCacheRestore"));
+    assert.ok(!miss.phaseSummary.some(({ name }: { name: string }) => name === "restoreCacheArchive"));
     results.push({
       name: "HTTP route misses", wallMs: Math.round(performance.now() - missStart),
       buildMs: miss.totalDurationMs, rebuilt: miss.routesBuilt, reused: miss.cacheHits,
