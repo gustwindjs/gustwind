@@ -369,13 +369,16 @@ async function readIncrementalBuildCache(
             },
           );
     const { schemaVersion, globalFingerprint, archive, routes, tasks } = JSON.parse(manifest) as CacheManifest;
-    if (schemaVersion !== CACHE_SCHEMA_VERSION || !Array.isArray(tasks) ||
+    if (!routes || typeof routes !== "object" || Array.isArray(routes) ||
+      schemaVersion !== CACHE_SCHEMA_VERSION || !Array.isArray(tasks) ||
       !tasks.every(isDependencyTask)) return;
     const expanded: IncrementalBuildCache["routes"] = Object.create(null);
     for (const [url, route] of Object.entries(routes)) {
       const { outputPaths, outputMetadata } = route;
-      if (!outputPaths.length || outputPaths.some((name) =>
-        !isSafeRelativeOutputPath(name) || !Object.hasOwn(outputMetadata, name)
+      if (!Array.isArray(outputPaths) || !outputPaths.length || outputPaths.some((name) =>
+        !isSafeRelativeOutputPath(name) || !Object.hasOwn(outputMetadata, name) ||
+        !Number.isSafeInteger(outputMetadata[name].size) || outputMetadata[name].size < 0 ||
+        !/^[a-f0-9]{64}$/.test(outputMetadata[name].digest)
       )) return;
       const dependencyTasks = route.dependencyTasks.map((id) => {
         if (!Number.isInteger(id) || !tasks[id]) throw new Error("Invalid task reference");

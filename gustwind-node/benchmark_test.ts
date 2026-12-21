@@ -190,7 +190,8 @@ export const plugin = {
       ["globalDependencyHash", "routeDependencyNormalization", "writeIncrementalCache"].includes(name)
     ));
     const args = ["--benchmark", "--incremental", "--output", "./dist", "--benchmark-output", "./bench.json"];
-    assert.equal(await main(args), 0);
+    await assert.rejects(main(args), /Refusing to clear.*--clean/);
+    assert.equal(await main([...args, "--clean"]), 0);
     assert.equal(await main(args), 0);
     const warm = JSON.parse(await readFile(path.join(cwd, "bench.json"), "utf8"));
     assert.equal(warm.routesBuilt, 0);

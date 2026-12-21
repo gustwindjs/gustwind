@@ -32,8 +32,8 @@ test("cache recovery preserves the last validated manifest and edited retired ro
       },
     };`);
   const valid = "<html><body>ready</body></html>";
-  const build = (html = valid, retire = false) => buildNode({
-    cwd, outputDirectory, validateOutput: true, cacheArchive: true,
+  const build = (html = valid, retire = false, clean = false) => buildNode({
+    cwd, outputDirectory, validateOutput: true, cacheArchive: true, clean,
     pluginDefinitions: [{ path: "./site.ts", options: { html, retire } }],
   });
   await build();
@@ -55,7 +55,10 @@ test("cache recovery preserves the last validated manifest and edited retired ro
     if (damage === "missing") await rm(manifest);
     else await writeFile(manifest, '{"routes":');
     await writeFile(index, "partial");
-    assert.equal((await build()).routesBuilt, 3);
+    await assert.rejects(build(), /Refusing to clear.*--clean/);
+    assert.equal(await readFile(index, "utf8"), "partial");
+    assert.equal((await build(valid, false, true)).routesBuilt, 3);
+    assert.equal((await build()).cacheHits, 3);
     assert.equal(await readFile(index, "utf8"), valid);
   }
 

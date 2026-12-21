@@ -57,8 +57,12 @@ Incremental builds write `build/.gustwind/build-cache.json`. Add `--cache-archiv
 
 Cache schema 6 requires a one-time rebuild from older manifests. The compact manifest stores shared dependency tasks once and records file sizes and SHA-256 digests for pages and auxiliary files. Filesystem timestamps and identities stay in the project's private `.gustwind/indexes` directory. Missing or changed local metadata triggers content verification. Files restored from another directory or URL always undergo content verification. Missing or damaged files trigger a rebuild of the owning route.
 
-Use a dedicated build directory. When there is no usable local manifest,
-Gustwind can clear the output directory to rebuild it. With a valid local
+Use a dedicated build directory. If it contains files outside `.gustwind`
+and the local manifest is missing, incompatible or damaged, Gustwind stops.
+Back up anything you need, then run `gustwind --build --clean` (`clean: true`
+in `buildNode`) to clear the output and start a fresh incremental cache.
+`--no-incremental` (`incremental: false`) also authorizes clearing the output
+but leaves no manifest. A remote cache cannot authorize deletion. With a valid local
 manifest, deleting a route removes its files only if their contents still
 match the recorded digests. A build takes the output lock before reading
 the cache and replaces the manifest atomically after requested HTML validation

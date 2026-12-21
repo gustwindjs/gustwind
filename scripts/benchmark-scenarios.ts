@@ -346,6 +346,7 @@ try {
   await measure("Shared component", 50, 50);
   assert.match(await readFile(path.join(cwd, "dist/page-49/index.html"), "utf8"), /Updated/);
   await measure("Full rebuild", 50, 50, false);
+  await rm(path.join(cwd, "dist"), { recursive: true });
   await fixture(1000);
   await measure("Large fresh", 1000, 1000);
   await measure("Large unchanged", 1000, 0);

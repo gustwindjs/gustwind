@@ -7,6 +7,7 @@ import { evaluatePluginsDefinition } from "../utilities/evaluatePluginsDefinitio
 import { formatRouteDiagnostics } from "../utilities/buildBenchmark.ts";
 
 type CliArgs = {
+  clean: boolean;
   bundlePlugins: boolean;
   cacheArchive: boolean;
   benchmark: boolean;
@@ -44,6 +45,7 @@ type CliOptionDefinition =
   | { kind: "port"; missing: string }
   | { kind: "string"; field: StringCliArg; missing: string };
 type BooleanCliArg =
+  | "clean"
   | "bundlePlugins"
   | "cacheArchive"
   | "incremental"
@@ -107,7 +109,8 @@ Options:
   --memoize-data-sources
                        Reuses identical data-source calls during one build.
   --incremental        Enables incremental route reuse during benchmarks.
-  --no-incremental     Disables incremental route reuse for --build.
+  --clean              Clear output first, then build a fresh cache.
+  --no-incremental     Clear output and build without an incremental cache.
   --progress           Prints bounded route build progress checkpoints.
   -P, --plugins        Plugins definition path (default: plugins.json).
   -o, --output         Build output directory (default: ./build).
@@ -249,7 +252,8 @@ async function runBuild(
     cacheArchive: args.cacheArchive,
     bundlePlugins: args.bundlePlugins,
     collectBenchmark,
-    incremental: getBuildIncrementalMode(args, collectBenchmark),
+    clean: args.clean,
+    incremental: args.incremental,
     memoizeDataSources: args.memoizeDataSources,
     outputDirectory: args.output,
     onProgress: args.progress ? createBuildProgressReporter() : undefined,
@@ -450,6 +454,7 @@ function createDefaultCliArgs(): CliArgs {
     build: false,
     cacheFrom: "",
     cacheArchive: false,
+    clean: false,
     bundlePlugins: false,
     develop: false,
     diagnoseRoutes: false,
@@ -507,6 +512,7 @@ const CLI_OPTION_PARSERS: Record<string, CliOptionDefinition> = {
   "--develop": { kind: "boolean", field: "develop" },
   "--memoize-data-sources": { kind: "boolean", field: "memoizeDataSources" },
   "--cache-archive": { kind: "boolean", field: "cacheArchive" },
+  "--clean": { kind: "boolean", field: "clean" },
   "--bundle-plugins": { kind: "boolean", field: "bundlePlugins" },
   "-s": { kind: "boolean", field: "serve" },
   "--serve": { kind: "boolean", field: "serve" },

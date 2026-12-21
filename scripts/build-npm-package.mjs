@@ -664,6 +664,7 @@ function createGustwindDeclaration() {
     "  validateOutput?: boolean;",
     "  collectBenchmark?: boolean;",
     "  incremental?: boolean;",
+    "  clean?: boolean;",
     "  cacheArchive?: boolean;",
     "  bundlePlugins?: boolean;",
     "  cacheFrom?: string;",

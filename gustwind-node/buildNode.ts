@@ -1,5 +1,5 @@
 import * as path from "node:path";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readdir } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
 import {
   applyPlugins,
@@ -89,6 +89,7 @@ type RendererDependencyInfo = {
 type BuildTask = Extract<Tasks[number], { type: "build" }>;
 type BuildPlugins = Awaited<ReturnType<typeof importPlugins>>["plugins"];
 type BuildNodeOptions = {
+  clean?: boolean;
   bundlePlugins?: boolean;
   cacheArchive?: boolean;
   cwd: string;
@@ -116,6 +117,7 @@ type NormalizedBuildNodeOptions = Required<
     validateOutput: boolean;
   };
 type BuildNodeRunConfig = NormalizedBuildNodeOptions & {
+  localCache?: Awaited<ReturnType<typeof readIncrementalBuildCache>>;
   indexCache?: ReturnType<typeof createIndexCache>;
   pluginFingerprint: string | null;
   preservesCurrentOutput: boolean;
@@ -235,15 +237,30 @@ async function createBuildNodeRunConfig(
   const pluginFingerprint = requested ? fingerprintPlugins(options.pluginDefinitions) : null;
   const incremental = requested && pluginFingerprint !== null;
   const cacheFrom = options.cacheFrom ?? options.outputDirectory;
-  const previousCache = await readPreviousBuildCache(
+  const previousCache = options.clean ? undefined : await readPreviousBuildCache(
     options.cwd,
     cacheFrom,
     incremental,
   );
 
   const outputDirectory = path.resolve(options.cwd, options.outputDirectory);
+  const explicitClean = options.clean || options.incremental === false;
+  const localCache = explicitClean ? undefined
+    : preservesCurrentOutput(previousCache, options.cwd, options.outputDirectory)
+    ? previousCache
+    : !incremental || path.resolve(options.cwd, cacheFrom) !== outputDirectory
+    ? await readIncrementalBuildCache(options.cwd, outputDirectory)
+    : undefined;
+  if (!explicitClean && !localCache &&
+    (await readdir(outputDirectory)).some((name) => name !== ".gustwind")) {
+    throw new Error(
+      `Refusing to clear nonempty output directory ${outputDirectory} without a usable local cache. ` +
+      "Back up any files you need, then use --clean (buildNode: clean: true) or choose an empty output directory.",
+    );
+  }
   return {
     ...options,
+    localCache,
     outputDirectory,
     indexCache: incremental ? createIndexCache(options.cwd, outputDirectory) : undefined,
     pluginFingerprint,
@@ -390,7 +407,7 @@ async function prepareNodeBuild(config: BuildNodeRunConfig) {
   await timeBuildPhase(benchmark, "prepareOutputDirectory", () =>
     prepareBuildOutputDirectory({
       outputDirectory: config.outputDirectory,
-      preservesCurrentOutput: config.preservesCurrentOutput,
+      preservesCurrentOutput: Boolean(config.localCache),
     })
   );
   return benchmark;
@@ -529,11 +546,12 @@ async function runNodeBuildTasks({
   config: BuildNodeRunConfig;
   nextIncrementalCacheRoutes: Record<string, IncrementalBuildRouteCacheEntry>;
 }) {
-  const previous = config.previousCache;
-  if (previous && config.preservesCurrentOutput) {
-    const active = Object.keys(buildInputs.routes)
+  const previous = config.localCache;
+  if (previous) {
+    const active = !config.preservesCurrentOutput ? [] : Object.keys(buildInputs.routes)
       .filter((url) => buildInputs.routes[url].layout).map(toRouteOutputUrl);
     await removeDeletedRouteOutputs(config.outputDirectory, previous.cache, active);
+    if (!config.incremental) await clearIncrementalBuildCache(config.outputDirectory);
   }
   await runPrepareAndRouterTasks(benchmark, config, buildInputs);
 

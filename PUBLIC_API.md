@@ -40,7 +40,8 @@ a breaking change. Standalone HTMLisp has its own version and support policy.
   (standalone or after a build), `-h` / `--help`, `-v` / `--version`.
 - `-P` / `--plugins` (`plugins.json`), `-i` / `--input` and `-o` / `--output`
   (`./build`), `-p` / `--port` (`3000`).
-- `--no-incremental` for a clean build, `--route-concurrency`, `--progress`.
+- `--clean` to reset output before building, `--no-incremental` to clear and
+  build without caching, `--route-concurrency`, `--progress`.
   Preserve successful versus failed exit status. Progress text, timing,
   scheduling, asset hashes and exact error wording are internal.
 
@@ -55,7 +56,7 @@ internal tooling; they are outside the installed `gustwind` CLI.
 **Stable:**
 
 - `buildNode({ cwd, outputDirectory, pluginDefinitions, validateOutput?,
-  incremental?, routeConcurrency? })` and `BuildNodeResult`. Preserve validation
+  clean?, incremental?, routeConcurrency? })` and `BuildNodeResult`. Preserve validation
   results and the meaning of optional `routesBuilt` and `cacheHits` counts.
   Clean and incremental builds should produce equivalent published content
   for deterministic inputs. Hit rates, cache formats and reuse strategies

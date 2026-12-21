@@ -73,13 +73,13 @@ or link to it. Product decisions below are proposals until agreed.
   42 and 2026. Each run compares cold, warm and 11 edited output trees,
   including search, images, scripts and CSS. The quality gate runs seed 182.
   [Reproduction and normalization](DEV.md#comparing-clean-and-incremental-builds).
-- [ ] **S09 — Test recovery and ownership.** `build_test.ts` covers malformed
+- [x] **S09 — Test recovery and ownership.** `build_test.ts` covers malformed
   and missing manifests, interrupted staging, overlapping output locks,
   validation rollback, remote fallback and edited retired routes. `buildCaches_test.ts`
   covers generated file ownership and plugin removal. `watchBuild_test.ts` checks
-  manual restart after an unwatched external module changes. Local quality gate:
-  650 Node tests and seven browser tests passed. Remaining: settle recovery
-  policy for nonempty output directories without a usable local manifest.
+  manual restart after an unwatched external module changes. Nonempty output
+  without a usable local manifest requires explicit cleanup. `benchmark_test.ts`
+  checks refusal, `--clean` recovery and subsequent warm reuse.
 - [ ] **S10 — Set performance regression budgets.** Use `npm run benchmark:scenarios`
   and representative sites to establish baselines for cold builds, warm builds,
   single edits, peak memory and HTTP transfers. Choose tolerances from repeated
