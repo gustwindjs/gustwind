@@ -1,8 +1,7 @@
 # Gustwind 1.x compatibility policy
 
-This is the frozen surface for `gustwind@1.0.0-rc.1`. Changes to stable
-contracts during the candidate cycle restart the four-week observation
-window. The 1.x compatibility guarantees take effect at 1.0.0.
+Gustwind 1.0.0 retains the public surface frozen in `1.0.0-rc.1`.
+The following compatibility guarantees apply throughout 1.x.
 
 ## What upgrades should preserve
 

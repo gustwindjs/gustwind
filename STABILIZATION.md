@@ -142,9 +142,11 @@ or link to it. Product decisions below are proposals until agreed.
   all seven differing screenshots matched exactly. This satisfies the
   maintainer's condition for skipping the initial four-week observation
   window for the unchanged candidate.
-- Stable release: pending passing CI and site checks,
-  no critical correctness or data-loss issues, and maintainer sign-off on
-  [Node support, compatibility and deprecation commitments](PUBLIC_API.md).
+- 2026-12-21: the maintainer opted to proceed with `gustwind@1.0.0` under
+  the [Node support, compatibility and deprecation commitments](PUBLIC_API.md).
+  Both production builds passed. The four live SurviveJS feeds and sitemap
+  parsed successfully. No critical correctness or data-loss issues are known.
+  Require green stable CI and a hosted dry run before publication to `latest`.
 
 New rendering engines, hydration, distributed builds and additional platforms
 can be evaluated independently of these release criteria.
