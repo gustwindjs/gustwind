@@ -10,6 +10,65 @@ import { buildNode } from "./build.ts";
 import { createIndexCache } from "./indexCache.ts";
 import { runWithTaskLog } from "../utilities/taskLogContext.ts";
 import { CACHE_MANIFEST_PATH, hashDependencyTasks, withDependencyCache } from "../utilities/incrementalBuildCache.ts";
+import { acquireBuildLock } from "./buildOutput.ts";
+
+test("cache recovery preserves the last validated manifest and edited retired routes", async (t) => {
+  const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-recovery-"));
+  t.after(() => rm(cwd, { force: true, recursive: true }));
+  const outputDirectory = path.join(cwd, "dist");
+  const manifest = path.join(outputDirectory, CACHE_MANIFEST_PATH);
+  const index = path.join(outputDirectory, "index.html");
+  await writeFile(path.join(cwd, "site.ts"), `
+    export const plugin = {
+      meta: { name: "fixture", description: "Recovery" },
+      init({ options }) {
+        const page = { layout: "Page" };
+        const routes = options.retire ? { "/": page } : { "/": page, docs: page, old: page };
+        return {
+          getAllRoutes: () => ({ routes, tasks: [] }),
+          matchRoute: () => page,
+          renderLayout: () => options.html,
+        };
+      },
+    };`);
+  const valid = "<html><body>ready</body></html>";
+  const build = (html = valid, retire = false) => buildNode({
+    cwd, outputDirectory, validateOutput: true, cacheArchive: true,
+    pluginDefinitions: [{ path: "./site.ts", options: { html, retire } }],
+  });
+  await build();
+  const previous = await readFile(manifest);
+  const release = await acquireBuildLock(outputDirectory);
+  try {
+    await assert.rejects(build(), /Another Gustwind build/);
+    assert.deepEqual(await readFile(manifest), previous);
+  } finally {
+    await release();
+  }
+  await assert.rejects(build("<html><body><a /></body></html>"), /non-void/);
+  assert.deepEqual(await readFile(manifest), previous);
+  await build();
+  assert.equal(await readFile(index, "utf8"), valid);
+  assert.equal((await build()).cacheHits, 3);
+
+  for (const damage of ["truncated", "missing"]) {
+    if (damage === "missing") await rm(manifest);
+    else await writeFile(manifest, '{"routes":');
+    await writeFile(index, "partial");
+    assert.equal((await build()).routesBuilt, 3);
+    assert.equal(await readFile(index, "utf8"), valid);
+  }
+
+  const edited = path.join(outputDirectory, "docs/index.html");
+  const manual = valid.replace("ready", "other");
+  await writeFile(edited, manual);
+  await writeFile(`${manifest}.tmp`, '{"routes":');
+  await build(valid, true);
+  assert.equal(await readFile(edited, "utf8"), manual);
+  await assert.rejects(stat(path.join(outputDirectory, "old/index.html")), { code: "ENOENT" });
+  await assert.rejects(stat(`${manifest}.tmp`), { code: "ENOENT" });
+  assert.deepEqual(Object.keys(JSON.parse(await readFile(manifest, "utf8")).routes), ["/"]);
+});
 
 test("plugin settings and order invalidate pages, object key order does not", async (t) => {
   const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-options-"));
@@ -549,9 +608,13 @@ export const plugin = {
             { path: "./renderer-plugin.ts", options: {}, module: undefined as never },
           ],
           validateOutput: true,
+          cacheArchive: true,
         }),
       /non-void-html-element-start-tag-with-trailing-solidus/,
     );
+    for (const file of ["build-cache.json", "build-cache.tar.br", "build.lock"]) {
+      await assert.rejects(stat(path.join(cwd, "dist/.gustwind", file)), { code: "ENOENT" });
+    }
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }

@@ -57,6 +57,14 @@ Incremental builds write `build/.gustwind/build-cache.json`. Add `--cache-archiv
 
 Cache schema 6 requires a one-time rebuild from older manifests. The compact manifest stores shared dependency tasks once and records file sizes and SHA-256 digests for pages and auxiliary files. Filesystem timestamps and identities stay in the project's private `.gustwind/indexes` directory. Missing or changed local metadata triggers content verification. Files restored from another directory or URL always undergo content verification. Missing or damaged files trigger a rebuild of the owning route.
 
+Use a dedicated build directory. When there is no usable local manifest,
+Gustwind can clear the output directory to rebuild it. With a valid local
+manifest, deleting a route removes its files only if their contents still
+match the recorded digests. A build takes the output lock before reading
+the cache and replaces the manifest atomically after requested HTML validation
+passes. The site files themselves are updated in place. After a failed build,
+rerun it successfully before deploying the directory.
+
 The route cache includes plugin paths, order, parallel initialization settings and options. Object key order is ignored; array order matters. Changing a setting invalidates the site's pages. Programmatic builds with inline plugins or options such as functions skip page reuse because their behavior cannot be fingerprinted reliably. Use file-backed plugins with plain JSON options for reusable builds.
 
 The global fingerprint also covers the project root's `package.json`, `tsconfig.json` and npm, pnpm, Yarn, Bun and Deno lockfiles. Module tracking checks the package manifests of resolvable bare imports. If you patch installed package code without changing its manifest or a lockfile, force a fresh build. HTTP restores compare the global fingerprint before requesting the archive or individual outputs. A missing or incompatible fingerprint triggers a rebuild.

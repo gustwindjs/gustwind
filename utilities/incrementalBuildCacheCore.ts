@@ -1,6 +1,7 @@
 import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { fingerprint } from "./buildCache.ts";
+import { runWithConcurrency } from "./concurrency.ts";
 import { readModuleSource, withModuleSources } from "./moduleSource.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { findPackageJSON, isBuiltin } from "node:module";
@@ -399,13 +400,22 @@ async function removeDeletedRouteOutputs(
 
   const nextRouteSet = new Set(nextRouteUrls);
 
-  await Promise.all(
-    Object.entries(previousCache.routes)
-      .filter(([url]) => !nextRouteSet.has(url))
-      .map(([, entry]) =>
-        clearCachedOutputs(outputDirectory, entry.outputPaths),
-      ),
-  );
+  const removed = Object.entries(previousCache.routes)
+    .filter(([url]) => !nextRouteSet.has(url));
+  await runWithConcurrency(removed, 12, async ([, entry]) => {
+    for (const name of entry.outputPaths) {
+      const file = path.join(outputDirectory, name);
+      const expected = entry.outputMetadata[name];
+      try {
+        const info = await stat(file);
+        if (!info.isFile() || info.size !== expected.size) continue;
+        const digest = createHash("sha256").update(await readFile(file)).digest("hex");
+        if (digest === expected.digest) await rm(file, { force: true });
+      } catch (error) {
+        if (!isMissingFileError(error)) throw error;
+      }
+    }
+  });
 }
 
 async function restoreCachedOutputs(
@@ -512,6 +522,7 @@ async function writeIncrementalBuildCache(
   previous?: IncrementalBuildCache,
   publishArchive = false,
   globalFingerprint?: string | null,
+  saveIndex?: () => Promise<void>,
 ) {
   const cachePath = path.join(outputDirectory, CACHE_MANIFEST_PATH);
   // Only local hits keep the exact previous entry object.
@@ -524,7 +535,7 @@ async function writeIncrementalBuildCache(
         previous.archive.path === CACHE_ARCHIVE_PATH &&
         await archiveMatches(outputDirectory, previous.archive.hash)
       : !previous.archive)
-  ) return;
+  ) return saveIndex?.();
 
   const archive = publishArchive
     ? await writeIncrementalBuildCacheArchive(outputDirectory, getArchiveEntries(routes))
@@ -532,6 +543,8 @@ async function writeIncrementalBuildCache(
   if (!publishArchive) {
     await rm(path.join(outputDirectory, CACHE_ARCHIVE_PATH), { force: true });
   }
+  // Persist archive stamps too, but never publish a new manifest if saving fails.
+  await saveIndex?.();
 
   await mkdir(path.dirname(cachePath), { recursive: true });
   const ids = new Map<string, number>();
@@ -546,9 +559,18 @@ async function writeIncrementalBuildCache(
     });
     return [url, { ...route, dependencyTasks }];
   }));
-  await writeFile(cachePath, JSON.stringify({
-    archive, globalFingerprint, routes: compact, tasks, schemaVersion: CACHE_SCHEMA_VERSION,
-  } satisfies CacheManifest) + "\n");
+  const temporary = `${cachePath}.tmp`;
+  // The output lock gives this writer exclusive use of the staging path.
+  await rm(temporary, { force: true });
+  try {
+    await writeFile(temporary, JSON.stringify({
+      archive, globalFingerprint, routes: compact, tasks, schemaVersion: CACHE_SCHEMA_VERSION,
+    } satisfies CacheManifest) + "\n", { flag: "wx" });
+    await rename(temporary, cachePath);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
 }
 
 function prepareIncrementalBuildCacheArchive(

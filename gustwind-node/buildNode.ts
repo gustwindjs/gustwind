@@ -184,22 +184,26 @@ type BuildRouteOutputOptions = {
 
 async function buildNode(options: BuildNodeOptions): Promise<BuildNodeResult> {
   const start = performance.now();
-  const config = await createBuildNodeRunConfig(options);
-  const configured = performance.now();
-  const releaseBuildLock = await acquireBuildLock(config.outputDirectory);
+  const releaseBuildLock = await acquireBuildLock(path.resolve(options.cwd, options.outputDirectory));
   const locked = performance.now();
+  let configured = locked;
   let started = locked;
   let result: BuildNodeResult;
-  const run = () => {
-    started = performance.now();
-    const active: ActivePlugins = { plugins: [], routes: {} };
-    return runNodeBuild(config, active).catch((error) =>
-      failPlugins(active.plugins, error, active.routes)
-    );
-  };
+  let config: BuildNodeRunConfig;
   let cleanup: number;
 
   try {
+    // Read the manifest only after owning the output. A competing writer
+    // could otherwise replace it between cache discovery and lock acquisition.
+    config = await createBuildNodeRunConfig(options);
+    configured = performance.now();
+    const run = () => {
+      started = performance.now();
+      const active: ActivePlugins = { plugins: [], routes: {} };
+      return runNodeBuild(config, active).catch((error) =>
+        failPlugins(active.plugins, error, active.routes)
+      );
+    };
     result = config.indexCache
       ? await withDependencyCache(
         () => withGeneratedAssets(config.indexCache!, run),
@@ -214,9 +218,9 @@ async function buildNode(options: BuildNodeOptions): Promise<BuildNodeResult> {
   }
   if (config.collectBenchmark) {
     result.setupTimingsMs = {
-      configurationAndCacheDiscovery: configured - start,
-      outputLock: locked - configured,
-      privateIndex: started - locked,
+      configurationAndCacheDiscovery: configured - locked,
+      outputLock: locked - start,
+      privateIndex: started - configured,
       cleanup: performance.now() - cleanup,
     };
   }
@@ -338,7 +342,7 @@ async function runNodeBuild(
     nextIncrementalCacheRoutes,
   });
 
-  await finishNodeBuild({
+  const validation = await finishNodeBuild({
     globalFingerprint: routeBuildResult.globalFingerprint,
     benchmark,
     buildDiagnostics,
@@ -351,12 +355,7 @@ async function runNodeBuild(
     benchmark: benchmark?.finish(),
     cacheHits: routeBuildResult.cacheHits,
     routesBuilt: routeBuildResult.routesBuilt,
-    validation: config.validateOutput
-      ? await timeBuildPhase(benchmark, "validation", async () => {
-        const { validateHtmlDirectory } = await import("../utilities/htmlValidation.ts");
-        return validateHtmlDirectory(config.outputDirectory);
-      })
-      : undefined,
+    validation,
   };
 }
 
@@ -637,6 +636,13 @@ async function finishNodeBuild({
     cleanUpPlugins(buildInputs.plugins, buildInputs.routes)
   );
 
+  const validation = config.validateOutput
+    ? await timeBuildPhase(benchmark, "validation", async () => {
+      const { validateHtmlDirectory } = await import("../utilities/htmlValidation.ts");
+      return validateHtmlDirectory(config.outputDirectory);
+    })
+    : undefined;
+
   if (config.incremental) {
     if (buildInputs.indexCache) {
       if (await buildInputs.indexCache.droppedSnapshot("plugin-bundle:v2")) {
@@ -654,12 +660,13 @@ async function finishNodeBuild({
           config.preservesCurrentOutput ? config.previousCache?.cache : undefined,
           config.cacheArchive ?? false,
           globalFingerprint,
+          buildInputs.indexCache
+            ? () => timeBuildPhase(benchmark, "saveIndexCache", buildInputs.indexCache!.save)
+            : undefined,
         ),
     );
-    if (buildInputs.indexCache) {
-      await timeBuildPhase(benchmark, "saveIndexCache", buildInputs.indexCache.save);
-    }
   }
+  return validation;
 }
 
 function createRouteBuildTasks(
