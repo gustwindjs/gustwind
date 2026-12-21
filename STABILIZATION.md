@@ -26,10 +26,12 @@ or link to it. Product decisions below are proposals until agreed.
   Both builds differed from the existing npm tarballs. Neither was published.
   Remaining: check provenance, integrity and release notes on the next
   authorized publication of each package using a new version.
-- [ ] **S03 — Resolve version and tag history.** The remote `v1.0.0` tag
-  already points to `f58d5c0e` (2026-06-03). Check npm version availability
-  independently. Choose an unambiguous tag and release-candidate convention
-  that preserves historical tags. Test the changelog range and update release tooling.
+- [x] **S03 — Resolve version and tag history.** Preserved `v1.0.0` at
+  `f58d5c0e` (2026-06-03). On 2026-12-21 neither npm package listed `1.0.0`
+  or a 1.0.0 candidate. Recheck at release time. [Tag policy](DEV.md#tags-and-release-notes):
+  use `gustwind-v<version>` and `htmlisp-v<version>`; `-rc.1` and subsequent
+  candidates use `next`. `npm run test:node:package` covers legacy baselines,
+  interleaved releases, candidate and stable changelog ranges, and retries.
 
 ## Public contracts
 

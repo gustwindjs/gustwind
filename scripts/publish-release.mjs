@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
-import { releaseInfo } from "./release-info.mjs";
+import { previousReleaseTag, releaseInfo } from "./release-info.mjs";
 
 export async function publishRelease(info, env, run, request = fetch) {
   const { name, version, tag, distTag, tarball } = info;
@@ -25,6 +25,9 @@ export async function publishRelease(info, env, run, request = fetch) {
     throw new Error(`npm registry lookup failed: ${registry.status}`);
   }
   const matches = registry.ok && (await registry.json()).dist.integrity === integrity;
+  const revision = env.GITHUB_SHA || "HEAD";
+  const previous = previousReleaseTag(info, revision, run);
+  console.log(`Release notes: ${previous}..${revision}`);
   if (!env.CONFIRM) {
     console.log(`Dry run for ${id} (${tag}): ${integrity}`);
     if (!registry.ok) run("npm", [...args, "--dry-run"]);
@@ -59,7 +62,8 @@ export async function publishRelease(info, env, run, request = fetch) {
   if (!registry.ok) run("npm", [...args, "--provenance"]);
   if (!release.ok) {
     run("gh", ["release", "create", tag, tarball, "--target", env.GITHUB_SHA,
-      "--title", id, "--generate-notes", ...(distTag === "next" ? ["--prerelease"] : []),
+      "--title", id, "--generate-notes", "--notes-start-tag", previous,
+      ...(distTag === "next" ? ["--prerelease"] : []),
       ...(name === "htmlisp" ? ["--latest=false"] : [])]);
   } else if (!uploaded) {
     run("gh", ["release", "upload", tag, tarball]);

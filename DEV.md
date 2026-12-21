@@ -62,6 +62,27 @@ root `package.json` and `package-lock.json`. For HTMLisp, edit
 `htmlisp/version.json`. Gustwind bundles its own HTMLisp exports, so changes
 to those exports may warrant a separate Gustwind release.
 
+### Tags and release notes
+
+Keep all historical `v*` tags, including `v1.0.0` at `f58d5c0e`. New tags
+include the package name. For example, the first Gustwind 1.0 candidate is
+`gustwind-v1.0.0-rc.1` on npm's `next` channel. Increment the candidate number
+for each subsequent build. The stable tag is `gustwind-v1.0.0` on `latest`.
+HTMLisp follows the same convention independently, starting with `htmlisp-v`.
+Check each exact version against npm before bumping it; a Git tag alone
+does not establish npm availability.
+
+Use a full checkout with tags for release dry runs. The script prints the
+commit range and passes the start tag to GitHub. It follows the first-parent
+history of the release commit, ignoring the current tag on retries. Candidates
+compare with the preceding release of the same package, including prereleases.
+Stable releases compare with the preceding stable release, covering the whole
+candidate cycle. Review the resulting notes for unrelated commits in the range.
+
+For the first independent release of each package, the historical baselines are
+`v0.182.0` for Gustwind and `v0.141.0` for HTMLisp. The latter is the
+repository tag at `1bd50abc`, the `gitHead` recorded by npm for `htmlisp@0.100.0`.
+
 ### Prepare and review
 
 1. Configure an npm trusted publisher **for each package** pointing to
