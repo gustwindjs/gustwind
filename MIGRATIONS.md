@@ -51,20 +51,22 @@ three completed builds, paragraph counts matched their references and no HTML
 page contained `[object Object]`. SurviveJS had 275 occurrences of `&amp;lt;`
 versus six in its reference, including pre-encoded metadata in the VX interview.
 
-## Migration pull requests
+## Merged migration pull requests
 
-The agreed scope is Gustwind plus two external sites. Both draft branches
+The agreed scope is Gustwind plus two external sites. Both migrations
 keep their dependency pinned at 0.180.0 and use distinct names for copy
 registrations so they can build before `targets` ships. We tested the same
 branch sources with 0.180.0 and an unpublished `1.0.0-rc.1` package built
-from Gustwind `080d7855`. Maintainer feedback is pending.
+from Gustwind `080d7855`. Both passed hosted checks and merged on 2026-12-21
+with maintainer approval. These are compatibility changes; neither production
+site has upgraded its dependency to 1.0.
 
 - [Jster #25](https://github.com/jsterlibs/website-v2/pull/25), `3e108fe`
-  on `7ec973a`: both versions published the same 364 HTML paths. All 59
+  on `7ec973a`, merged as `64a7d9f`: both versions produced the same 364 HTML paths. All 59
   images matched their source bytes under both `/assets/img` and `/img`.
   The local Worker passed all 14 404 tests with the candidate output.
 - [SurviveJS #22](https://github.com/survivejs/website-v3/pull/22), `a10c916`
-  on `e90ba7a`: the newer site revision produced 456 HTML paths on both
+  on `e90ba7a`, merged as `677b6d7`: the newer site revision produced 456 HTML paths on both
   versions. Moving the external-link arrow into the template kept its markup
   out of descriptions. The table of contents now preserves pre-escaped
   labels. Both builds had six `&amp;lt;` occurrences and passed metadata
