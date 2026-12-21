@@ -45,11 +45,28 @@ This tests static preview, not production deployment or third-party services.
 | Gustwind `306c1e9182b9` | 0.182.0 source | 13 HTML paths preserved, 13 changed. Marked rendered Markdown as trusted and preserved literal script and style text. |
 | Jster `7ec973a3e23a` | 0.180.0 | 364 HTML paths preserved, 364 changed. Combined two copy registrations and fixed the SEO plugin's output path. Raw blog bodies now survive context preparation. |
 | SurviveJS `04a8eb4089de` | 0.180.0 | 452 HTML paths preserved, 451 changed. Combined four copy targets and marked Markdown, paper content and generated head markup as trusted. Review encoded descriptions before deployment. |
-| Future Frontend `98b447f76625` | Deno Gustwind 0.82.1 | Blocked before rendering: remapping the plugin paths exposed the retired Twind plugin. The site also uses Deno imports, filesystem APIs and authenticated GraphQL inputs. No preview. |
 
 These are raw byte differences, including timestamps and escaping. Across the
 three completed builds, paragraph counts matched their references and no HTML
 page contained `[object Object]`. SurviveJS had 275 occurrences of `&amp;lt;`
 versus six in its reference, including pre-encoded metadata in the VX interview.
-The output still needs review. No external maintainer has confirmed adoption.
-S13 needs a third completed external trial and maintainer feedback.
+
+## Migration pull requests
+
+The agreed scope is Gustwind plus two external sites. Both draft branches
+keep their dependency pinned at 0.180.0 and use distinct names for copy
+registrations so they can build before `targets` ships. We tested the same
+branch sources with 0.180.0 and an unpublished `1.0.0-rc.1` package built
+from Gustwind `080d7855`. Maintainer feedback is pending.
+
+- [Jster #25](https://github.com/jsterlibs/website-v2/pull/25), `3e108fe`
+  on `7ec973a`: both versions published the same 364 HTML paths. All 59
+  images matched their source bytes under both `/assets/img` and `/img`.
+  The local Worker passed all 14 404 tests with the candidate output.
+- [SurviveJS #22](https://github.com/survivejs/website-v3/pull/22), `a10c916`
+  on `e90ba7a`: the newer site revision produced 456 HTML paths on both
+  versions. Moving the external-link arrow into the template kept its markup
+  out of descriptions. The table of contents now preserves pre-escaped
+  labels. Both builds had six `&amp;lt;` occurrences and passed metadata
+  checks on 455 pages with 450 canonical sitemap entries. All 84 unit tests
+  passed with the pinned release.

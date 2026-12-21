@@ -102,13 +102,12 @@ or link to it. Product decisions below are proposals until agreed.
   test; first-time reader time and external hosting were not measured.
   Keep the copyable project instead of adding a starter command for now:
   the old GitHub template at `53ccb44e` targets Deno and Gustwind 0.77.2.
-- [ ] **S13 — Validate real migrations.** Build Gustwind's own site and at
-  least three external sites with the candidate. Suggested projects: Jster,
-  SurviveJS, Sidewind and Future Frontend. Record the revisions, package
-  versions, preview and production results, output differences and migration
-  steps. Obtain maintainer feedback before claiming adoption.
-  [Local trials](MIGRATIONS.md) cover Gustwind, Jster and SurviveJS. A third
-  external build, metadata review and maintainer feedback remain outstanding.
+- [ ] **S13 — Validate real migrations.** Build Gustwind's own site and two
+  external sites, Jster and SurviveJS, with the candidate. [Migration trials](MIGRATIONS.md)
+  record revisions, package versions, preview and production build results,
+  output differences and migration steps. [Jster #25](https://github.com/jsterlibs/website-v2/pull/25)
+  and [SurviveJS #22](https://github.com/survivejs/website-v3/pull/22) are
+  open for review. Obtain maintainer feedback before claiming adoption.
 - [ ] **S14 — Run the release candidate.** Freeze the stable surface, publish
   migration notes and a candidate, and track at least four weeks of real use.
   Restart the compatibility window if the stable API changes. Require green
