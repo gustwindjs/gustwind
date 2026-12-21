@@ -1,4 +1,5 @@
 import { availableParallelism } from "node:os";
+import { setTimeout as delay } from "node:timers/promises";
 import * as path from "node:path";
 import {
   mkdir,
@@ -62,6 +63,17 @@ async function removeOutputDirectoryContents(outputDirectory: string) {
       await removeOutputDirectory(path.join(outputDirectory, entry.name));
     }),
   );
+}
+
+async function lockPublication(directory: string) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await acquireBuildLock(directory);
+    } catch (error) {
+      if (attempt >= 200 || !error.message.startsWith("Another Gustwind build")) throw error;
+      await delay(20);
+    }
+  }
 }
 
 async function acquireBuildLock(outputDirectory: string) {
@@ -153,6 +165,7 @@ function isFileExistsError(error: unknown) {
 
 export {
   acquireBuildLock,
+  lockPublication,
   getDefaultRouteConcurrency,
   removeOutputDirectoryContents,
 };

@@ -849,10 +849,15 @@ async function runBuildTasks({
         await runWithConcurrency(indices, routeConcurrency, async (i) => {
           sample.set(i, await prepare(tasks[i]));
         });
-        const hits = [...sample.values()].filter((plan) => plan.eligible).length;
-        if (hits <= 2) {
-          incrementalCacheSource.individualBudget = {
-            requests: 8, bytes: incrementalCache.archive?.size ?? Infinity,
+        const hits = [...sample.values()].filter((plan) => plan.eligible);
+        if (hits.length <= 2 && count) {
+          const routes = incrementalCache.routes;
+          const outputs = hits.reduce((sum, { options }) =>
+            sum + routes[options.task.payload.url].outputPaths.length, 0);
+          incrementalCacheSource.transfer = {
+            estimated: Math.ceil(Math.max(1, outputs) * tasks.length / count),
+            archiveBytes: incrementalCache.archive?.size ?? Infinity,
+            concurrency: routeConcurrency, requested: 0, bytes: 0, latency: 0, completed: 0,
           };
         }
       }

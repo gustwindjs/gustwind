@@ -72,6 +72,16 @@ type IncrementalBuildCacheArchive = {
   path: string;
 };
 
+type TransferEstimate = {
+  estimated: number;
+  archiveBytes: number;
+  concurrency: number;
+  requested: number;
+  bytes: number;
+  latency: number;
+  completed: number;
+};
+
 type IncrementalBuildCacheSource =
   | {
       kind: "filesystem";
@@ -79,7 +89,7 @@ type IncrementalBuildCacheSource =
     }
   | {
       readArchive?: (name: string) => Promise<Buffer | undefined>;
-      individualBudget?: { requests: number; bytes: number };
+      transfer?: TransferEstimate;
       verified?: Map<string, { stamp: string; digest: string }>;
       kind: "http";
       rootUrl: string;
@@ -436,18 +446,21 @@ async function restoreCachedOutput(
     return;
   }
 
-  const budget = cacheSource.individualBudget;
-  if (budget && budget.requests > 0 && size < budget.bytes) {
-    budget.requests--;
-    budget.bytes -= size;
+  const transfer = cacheSource.transfer;
+  if (transfer && preferIndividual(transfer, size)) {
+    transfer.requested++;
+    transfer.bytes += size;
+    const start = performance.now();
     const individual = await fetchCachedOutput(cacheSource, outputPath).catch(() => undefined);
     if (individual) {
+      transfer.latency += performance.now() - start;
+      transfer.completed++;
       await writeFile(targetPath, individual);
       return;
     }
     // Archive-only deployments cannot serve individual paths.
   }
-  delete cacheSource.individualBudget;
+  delete cacheSource.transfer;
   const data = await cacheSource.readArchive?.(toTarPath(outputPath));
   if (!data) {
     await writeFile(targetPath, await fetchCachedOutput(cacheSource, outputPath));
@@ -459,6 +472,20 @@ async function restoreCachedOutput(
     stamp: await outputStamp(targetPath, data.length),
     digest: createHash("sha256").update(data).digest("hex"),
   });
+}
+
+function preferIndividual(plan: TransferEstimate, size: number) {
+  if (size >= plan.archiveBytes) return false;
+  // Compare future costs only: bytes already received cannot be recovered.
+  // A sparse sample is an estimate, never a hard request cutoff.
+  // One sampled hit could be the only reusable page. Expand the forecast
+  // as actual hits arrive instead of pricing the entire site immediately.
+  const remaining = Math.max(1, Math.min(plan.requested + 1, plan.estimated - plan.requested));
+  const meanSize = plan.requested ? plan.bytes / plan.requested : size;
+  const latency = plan.completed ? plan.latency / plan.completed : 0;
+  const waves = Math.ceil(remaining / Math.max(1, plan.concurrency));
+  // Approximate a 10 MB/s connection for the latency/bytes tradeoff.
+  return size + (remaining - 1) * meanSize + (waves - 1) * latency * 10000 < plan.archiveBytes;
 }
 
 function toRelativeOutputPath(outputDirectory: string, outputPath: string) {

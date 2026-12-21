@@ -56,7 +56,7 @@ async function remoteRestore(archive: Buffer) {
   let published = manifest;
   const first = await readFile(path.join(cwd, "dist/page-0/index.html"));
   const cluster = new Map<string, Buffer>();
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 12; i++) {
     const name = `/page-${i}/index.html`;
     cluster.set(name, await readFile(path.join(cwd, "dist", name)));
   }
@@ -123,7 +123,7 @@ async function remoteRestore(archive: Buffer) {
         "--incremental", "--cache-from", `http://127.0.0.1:${address.port}`,
       ], { cwd });
       const report = JSON.parse(await readFile(path.join(cwd, "benchmark-results.json"), "utf8"));
-      assert.equal(report.cacheHits, 4);
+      assert.equal(report.cacheHits, cluster.size);
       assert.deepEqual(requests.sort(), ["/.gustwind/build-cache.json",
         ...(limited ? ["/.gustwind/build-cache.tar.br"] : cluster.keys())].sort());
       results.push({

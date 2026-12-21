@@ -11,6 +11,25 @@ import {
 import { tmpdir } from "node:os";
 import test from "node:test";
 import { buildClientAssets } from "./vite.ts";
+import { writePersistentAssets, restorePersistentAssets, readAssetManifest } from "./persistentAssetCache.ts";
+
+test("concurrent asset publishers leave a complete cache and preserve a valid winner", async (t) => {
+  const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-publish-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const files = Array.from({ length: 20 }, (_, i) => `chunk-${i}.js`);
+  const data = Buffer.alloc(65536, 42);
+  await Promise.all(files.map((name) => writeFile(path.join(cwd, name), data)));
+  const publish = () => writePersistentAssets(cwd, "vite", "shared", cwd, files);
+  const load = () => readAssetManifest(cwd, "vite", "shared", files[0]);
+  await Promise.all([publish(), publish(), publish()]);
+  const winner = await load();
+  assert.ok(winner);
+  await publish();
+  assert.deepEqual((await load())?.integrity, winner.integrity);
+  const output = path.join(cwd, "dist");
+  assert.ok(await restorePersistentAssets(cwd, "vite", "shared", output, files, winner.integrity));
+  for (const name of files) assert.deepEqual(await readFile(path.join(output, name)), data);
+});
 
 test("buildClientAssets emits a Vite manifest and hashed browser entry", async () => {
   const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-vite-build-"));

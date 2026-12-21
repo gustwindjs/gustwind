@@ -1,11 +1,10 @@
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { setTimeout as delay } from "node:timers/promises";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { PluginOptions } from "../types.ts";
 import { mapWithConcurrency } from "../utilities/concurrency.ts";
 import type { IndexCache } from "./indexCache.ts";
-import { acquireBuildLock } from "./buildOutput.ts";
+import { lockPublication } from "./buildOutput.ts";
 
 type Bundle = { key: string; entries: string[]; files: [string, string][] };
 type Owner = { output: string; files: string[] };
@@ -22,21 +21,10 @@ async function replace(file: string, contents: Uint8Array | string) {
 
 // Output locks are independent. Serialize only publication and collection of
 // shared chunks; a warm build's ownership remains registered while it runs.
-async function lockBundles(directory: string) {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await acquireBuildLock(directory);
-    } catch (error) {
-      if (attempt >= 100 || !error.message.startsWith("Another Gustwind build")) throw error;
-      await delay(20);
-    }
-  }
-}
-
 async function publishBundles(
   directory: string, index: IndexCache, files: { path: string; contents: Uint8Array }[],
 ) {
-  const unlock = await lockBundles(directory);
+  const unlock = await lockPublication(directory);
   try {
     const registry = path.join(directory, ".gustwind");
     const receipt = path.join(registry, `${index.id}.json`);
