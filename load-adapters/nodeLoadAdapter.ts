@@ -289,7 +289,7 @@ function isLocalSpecifier(specifier: string) {
   return (
     specifier.startsWith("./") ||
     specifier.startsWith("../") ||
-    specifier.startsWith("/") ||
+    path.isAbsolute(specifier) ||
     specifier.startsWith("file:")
   );
 }
@@ -299,7 +299,7 @@ function resolveDependencyPath(modulePath: string, specifier: string) {
     return fileURLToPath(specifier);
   }
 
-  if (specifier.startsWith("/")) {
+  if (path.isAbsolute(specifier)) {
     return specifier;
   }
 
@@ -336,7 +336,7 @@ function getImportPath(modulePath: string) {
 
 function isLocalModulePath(modulePath: string) {
   return (
-    modulePath.startsWith("/") ||
+    path.isAbsolute(modulePath) ||
     modulePath.startsWith("./") ||
     modulePath.startsWith("../")
   );
