@@ -83,7 +83,7 @@ const plugin: Plugin<ConfigRouterOptions, ConfigRouterContext> = {
           outputDirectory,
           pluginContext,
           routeConcurrency,
-        }),
+        }).catch((cause) => { throw routeError(cause, services, "route discovery"); }),
       canReuseBeforeMatch: (url, context) =>
         reuseBeforeMatch === true && !context.dataSourceCache &&
         !context.dynamicRoutes.includes(trim(url, "/")),
@@ -93,12 +93,20 @@ const plugin: Plugin<ConfigRouterOptions, ConfigRouterContext> = {
         return Object.hasOwn(context.expandedRoutes, key) && Boolean(context.expandedRoutes[key].layout);
       },
       matchRoute: (url: string, pluginContext, buildDiagnostics) =>
-        matchConfigRoute(url, pluginContext, buildDiagnostics),
+        matchConfigRoute(url, pluginContext, buildDiagnostics).catch((cause) => {
+          throw routeError(cause, services, url);
+        }),
       onMessage: ({ message, pluginContext }) =>
         handleConfigRouterMessage({ message, pluginContext, services }),
     };
   },
 };
+
+function routeError(cause: unknown, services: ConfigRouterServices, location: string) {
+  const { routesPath, dataSourcesPath } = services;
+  return new Error(`Failed at ${location}. Check ${routesPath} and the data source operations` +
+    `${dataSourcesPath ? ` in ${dataSourcesPath}` : ""}: ${String(cause)}`, { cause });
+}
 
 async function initConfigRouterContext(services: ConfigRouterServices, production: boolean) {
   const [routes, dataSources] = await Promise.all([

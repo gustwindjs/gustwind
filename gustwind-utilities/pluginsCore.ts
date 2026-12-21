@@ -383,7 +383,10 @@ type ImportPluginInput = {
 
 async function importPlugin(input: ImportPluginInput): Promise<LoadedPlugin> {
   const tasks: Tasks = [];
-  const api = await initPluginApi(input, tasks);
+  const api = await initPluginApi(input, tasks).catch((error) => {
+    console.error(`Plugin "${input.pluginModule.meta.name}" failed to initialize. Check its options and init hook.`);
+    throw error;
+  });
 
   return {
     plugin: {

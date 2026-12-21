@@ -1425,6 +1425,11 @@ export const plugin = {
     assert.equal((await rebuild()).routesBuilt, 0);
     await rm(utility);
     assert.equal((await rebuild()).routesBuilt, 1);
+    await writeFile(path.join(componentsDirectory, "DocsOnly.html"), "<MissingCard />");
+    await assert.rejects(rebuild(), /MissingCard.*DocsLayout.*\/docs\/.*Check component names/);
+    await writeFile(path.join(componentsDirectory, "MissingCard.html"), "<p>Recovered</p>");
+    await rebuild();
+    assert.match(await readFile(path.join(secondOutputDirectory, "docs/index.html"), "utf8"), /Recovered/);
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }

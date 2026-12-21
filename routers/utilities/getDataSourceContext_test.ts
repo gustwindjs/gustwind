@@ -2,6 +2,15 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { getDataSourceContext } from "./getDataSourceContext.ts";
 
+test("data source errors identify the binding and operation without printing parameters", async () => {
+  const failure = new Error("lookup failed");
+  await assert.rejects(getDataSourceContext({}, {
+    page: { operation: "lookup", parameters: ["private argument"] },
+  }, { lookup: async () => { throw failure; } }), (error) =>
+    error instanceof Error && error.cause === failure &&
+    /lookup.*page.*Check.*lookup failed/.test(error.message) && !error.message.includes("private argument"));
+});
+
 test("converts empty data source ids to a context", async () => {
   assert.deepEqual(await getDataSourceContext({}, {}, {}), {});
 });

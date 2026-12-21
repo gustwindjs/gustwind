@@ -542,7 +542,7 @@ function createRuntimeReloadPlugin({
           server.ws.send({ type: "full-reload" });
           DEBUG && console.log("gustwind-node - reloaded after", file);
         } catch (error) {
-          console.error("Failed to reload Node development runtime", error);
+          console.error(`Failed to reload after editing ${file}. Fix the error and save again.`, error);
         }
       });
 

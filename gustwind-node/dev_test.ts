@@ -189,7 +189,7 @@ export const plugin = {
 
 test(
   "gustwind-node reloads the runtime when loaded plugin modules change",
-  async () => {
+  { timeout: 30000 }, async (t) => {
     const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-node-dev-reload-"));
     const routerPluginPath = path.join(cwd, "router-plugin.ts");
 
@@ -263,6 +263,19 @@ export const plugin = {
       try {
         assert.match(await fetchText(server.url), /before reload/);
 
+        const failure = Promise.withResolvers<void>();
+        const log = t.mock.method(console, "error", (message: unknown) => {
+          if (String(message).includes("Failed to reload after editing")) failure.resolve();
+        });
+        await writeFile(routerPluginPath, `export const plugin = {
+          meta: { name: "broken-router", description: "fixture" },
+          init() { throw new Error("invalid settings"); }
+        };`);
+        await failure.promise;
+        const messages = log.mock.calls.map(({ arguments: args }) => args.join(" ")).join("\n");
+        assert.match(messages, /broken-router.*Check its options/);
+        assert.match(messages, /router-plugin\.ts.*save again.*invalid settings/);
+        assert.match(await fetchText(server.url), /before reload/);
         await writeRouterPlugin("after reload");
         await waitForServerText(server.url, /after reload/);
       } finally {

@@ -86,10 +86,11 @@ or link to it. Product decisions below are proposals until agreed.
   cover the documentation site, large builds, single edits, collections, RSS
   and HTTP transfer size. [Budget checks](DEV.md#performance-regression-budgets)
   compare medians locally; CI checks deterministic work separately.
-- [ ] **S11 — Improve diagnostics and development recovery.** Exercise invalid
-  configuration, missing components, failed data sources and plugin exceptions.
-  Include the relevant file, route or plugin and a corrective action. Confirm
-  preview recovers after fixing the input without restarting the server.
+- [x] **S11 — Improve diagnostics and development recovery.** CLI configuration,
+  component lookup, data source and plugin initialization failures identify the
+  relevant input and suggest a fix. `dev_test.ts` verifies that a failed reload
+  leaves the last working page available and the next edit repairs preview
+  without a restart. Local gate: 652 Node tests and seven browser tests passed.
 
 ## Adoption and release candidate
 

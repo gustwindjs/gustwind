@@ -265,7 +265,8 @@ async function renderRendererLayout(
 
   if (!layout) {
     throw new Error(
-      `htmlisp-renderer-plugin - layout ${route.layout} to render was not found for url ${url}`,
+      `htmlisp-renderer-plugin - layout ${route.layout} to render was not found for url ${url}. ` +
+      "Check the layout name and configured component directories.",
     );
   }
 
@@ -674,7 +675,8 @@ function withRenderContext(
   }
 
   return new Error(
-    `${error.message} while rendering layout "${layout}" for url "${url}"`,
+    `${error.message} while rendering layout "${layout}" for url "${url}"` +
+      (error.message.includes("was not found") ? ". Check component names and configured directories." : ""),
     { cause: error },
   );
 }

@@ -30,7 +30,10 @@ async function getDataSourceContext(
           dataSources,
           parentDataSources,
           buildDiagnostics,
-        ),
+        ).catch((cause) => {
+          throw new Error(`Data source "${source.operation}" failed for "${name}". ` +
+            `Check the operation and its parameters: ${String(cause)}`, { cause });
+        }),
     ),
   );
 }

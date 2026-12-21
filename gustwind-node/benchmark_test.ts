@@ -11,6 +11,17 @@ import { main } from "./cli.ts";
 
 const rootDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
+test("CLI configuration errors identify the file and invalid entry", async (t) => {
+  const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-config-"));
+  t.after(() => rm(cwd, { force: true, recursive: true }));
+  const file = path.join(cwd, "bad-config.json");
+  for (const value of ["{", "{}", '{"plugins":[{}]}']) {
+    await writeFile(file, value);
+    await assert.rejects(main(["--build", "--plugins", file, "--output", path.join(cwd, "dist")]),
+      /bad-config\.json.*Check the JSON.*(SyntaxError|plugins array|plugins\[0\])/);
+  }
+});
+
 test("gustwind-node can collect structured build benchmarks", async () => {
   const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-node-build-benchmark-"));
 

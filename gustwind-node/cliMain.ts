@@ -174,10 +174,20 @@ function createCliExecutionContext(args: CliArgs): CliExecutionContext {
     args,
     cwd,
     pluginsPath,
-    readPluginDefinitions: async () =>
-      evaluatePluginsDefinition(
-        JSON.parse(await readFile(pluginsPath, "utf8")),
-      ),
+    readPluginDefinitions: async () => {
+      try {
+        const definition = JSON.parse(await readFile(pluginsPath, "utf8"));
+        if (!Array.isArray(definition?.plugins)) throw new Error("Expected a plugins array");
+        for (const [index, plugin] of definition.plugins.entries()) {
+          if (typeof plugin?.path !== "string" || !plugin.path.trim()) {
+            throw new Error(`Expected a nonempty path in plugins[${index}]`);
+          }
+        }
+        return evaluatePluginsDefinition(definition);
+      } catch (cause) {
+        throw new Error(`Cannot load ${pluginsPath}. Check the JSON and plugin paths: ${String(cause)}`, { cause });
+      }
+    },
   };
 }
 
