@@ -3,9 +3,52 @@ import { performance } from "node:perf_hooks";
 import test from "node:test";
 import {
   finishPlugins,
+  importPlugins,
   preparePlugins,
 } from "./plugins.ts";
 import type { PluginDefinition } from "./pluginsCore.ts";
+import type { PluginOptions } from "../types.ts";
+import { initLoadApi } from "../load-adapters/node.ts";
+
+test("parallel init respects dependencies, sequential barriers and task order", async () => {
+  const events: string[] = [];
+  const gate = Promise.withResolvers<void>();
+  const definition = (name: string, dependsOn: string[] = [], parallelInit = true): PluginOptions => ({
+    parallelInit,
+    path: undefined as never,
+    options: {},
+    module: {
+      meta: { name, description: name, dependsOn },
+      init({ load }) {
+        events.push(name);
+        return {
+          async initPluginContext() {
+            if (name === "first") await gate.promise;
+            if (name === "second") gate.resolve();
+            await load.textFile(import.meta.filename);
+            events.push(`${name}:ready`);
+            return {};
+          },
+        };
+      },
+    },
+  });
+  const { initialTasks, plugins } = await importPlugins({
+    cwd: process.cwd(), mode: "production", outputDirectory: "", initLoadApi,
+    pluginDefinitions: [
+      definition("first"), definition("second"), definition("child", ["first"]),
+      definition("serial", [], false), definition("last"),
+    ],
+  });
+  assert.ok(events.indexOf("second") < events.indexOf("first:ready"));
+  assert.ok(events.indexOf("child") > events.indexOf("first:ready"));
+  assert.ok(events.indexOf("serial") > events.indexOf("child:ready"));
+  assert.ok(events.indexOf("last") > events.indexOf("serial:ready"));
+  assert.equal(initialTasks.length, 5);
+  for (const [index, name] of ["first", "second", "child", "serial", "last"].entries()) {
+    assert.equal(initialTasks[index], plugins.find((p) => p.meta.name === name)?.tasks[0]);
+  }
+});
 
 function createPluginDefinition(
   {

@@ -72,7 +72,7 @@ type PluginsDefinition = {
   env: Record<string, string>;
   plugins: PluginOptions[];
 };
-type PluginOptions = {
+type PluginOptions = { parallelInit?: boolean } & ({
   // The idea is that the consumer can provide an already loaded module. This
   // is needed for environments like the browser or edge computing platforms.
   module: Plugin;
@@ -82,7 +82,7 @@ type PluginOptions = {
   module: never;
   path: string;
   options: Record<string, unknown>;
-};
+});
 
 type Meta = Record<string, unknown>;
 type Mode = "development" | "production";
@@ -226,6 +226,7 @@ type PluginApi<C = Context> = {
     | { routes: Record<string, Route>; tasks: Tasks };
   // Only for deterministic matches fully described by expanded routes and logged inputs.
   canReuseBeforeMatch?(url: string, pluginContext: C): boolean;
+  routeExists?(url: string, pluginContext: C): boolean | undefined;
   matchRoute?(
     url: string,
     pluginContext: C,
@@ -396,7 +397,11 @@ type BuildWorkerEvent =
   };
 type BuildWorkerMessageTypes = "finished" | "addTasks";
 
-type MatchRoute = (url: string) => Promise<Route | undefined>;
+type MatchRoute = {
+  (url: string): Promise<Route | undefined>;
+  // Undefined means the router needs a full lookup (e.g. dynamic routes).
+  exists?(url: string): boolean | undefined;
+};
 type UtilityInitContext = {
   load: LoadApi;
   raw: RenderRaw;

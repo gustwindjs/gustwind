@@ -7,7 +7,7 @@ import type {
   RenderSync,
   Utilities,
 } from "../types.ts";
-import { raw } from "../htmlisp/mod.ts";
+import { raw } from "../htmlisp/utilities/rawHtml.ts";
 
 type RuntimeUtilitiesResolverOptions = {
   load: LoadApi;

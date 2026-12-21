@@ -2,7 +2,7 @@ import initUnocssRuntime, { defineConfig } from "@unocss/runtime";
 import { presetWind3 } from "@unocss/preset-wind3";
 import HighlightJS from "highlight.js/lib/core";
 import highlightXML from "highlight.js/lib/languages/xml";
-import { htmlispToHTML } from "../../htmlisp/mod.ts";
+import { htmlispToHTML } from "../../htmlisp/htmlispToHTML.ts";
 
 HighlightJS.registerLanguage("html", highlightXML);
 

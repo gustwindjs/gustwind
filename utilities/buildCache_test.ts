@@ -1,6 +1,28 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createBuildCache } from "../gustwind-node/mod.ts";
+import {
+  hashDependencyTasks,
+  hashNormalizedDependencyTasks,
+  normalizeDependencyTasks,
+  type DependencyTask,
+} from "./incrementalBuildCache.ts";
+
+test("dependency normalization preserves canonical order and fingerprint", async () => {
+  const cwd = process.cwd();
+  const tasks: DependencyTask[] = [
+    { type: "readTextFile", payload: { path: "./types.ts", type: "source" } },
+    { type: "readTextFile", payload: { path: `${cwd}/types.ts`, type: "source" } },
+    { type: "readTextFile", payload: { path: "README.md", type: "source" } },
+  ];
+  const canonical = normalizeDependencyTasks(tasks, cwd);
+  assert.deepEqual(canonical.map(({ payload }) => payload.path), ["README.md", "types.ts"]);
+  assert.deepEqual(normalizeDependencyTasks(tasks.toReversed(), cwd), canonical);
+  assert.equal(
+    await hashDependencyTasks(cwd, tasks),
+    await hashNormalizedDependencyTasks(cwd, canonical),
+  );
+});
 
 test("batch transforms snapshot before decoration and prune unused results", async () => {
   let archive: string | undefined;

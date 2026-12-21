@@ -6,6 +6,7 @@ import { plugin } from "./mod.ts";
 test("config router returns undefined for an unmatched route", async () => {
   const routes: Record<string, Route> = {
     "/": { layout: "Home", context: {} },
+    docs: { layout: "Docs", routes: { guide: { layout: "Guide" } } },
   };
   const api = await plugin.init({
     cwd: process.cwd(),
@@ -34,4 +35,14 @@ test("config router returns undefined for an unmatched route", async () => {
   assert.ok(context);
   assert.equal(await api.matchRoute("/missing", context), undefined);
   assert.equal((await api.matchRoute("/", context))?.layout, "Home");
+  assert.ok(api.routeExists && api.getAllRoutes);
+  assert.equal(api.routeExists("/", context), undefined);
+  await api.getAllRoutes({ pluginContext: context });
+  assert.equal(api.routeExists("/", context), true);
+  assert.equal(api.routeExists("docs/guide", context), true);
+  assert.equal(api.routeExists("/docs/guide/", context), true);
+  assert.equal(api.routeExists("/docs/missing/", context), false);
+  assert.equal(api.routeExists("constructor", context), false);
+  context.dynamicRoutes.push("docs/guide");
+  assert.equal(api.routeExists("/docs/guide/", context), undefined);
 });

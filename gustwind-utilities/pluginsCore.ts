@@ -110,24 +110,67 @@ async function loadConfiguredPlugins({
   renderComponent: Render;
   renderComponentSync: RenderSync;
 }) {
-  let tasksToRun: Tasks = [];
+  const tasksToRun: Tasks = [];
+  const services = {
+    cwd, outputDirectory, renderComponent, renderComponentSync, initLoadApi, mode,
+  };
+  for (const definitions of initializationGroups(pluginDefinitions)) {
+    const group = await Promise.all(definitions.map(async (definition) => {
+      const moduleTasks: Tasks = [];
+      const pluginModule = definition.module || await loadPluginModule({
+        cwd, initLoadApi, path: definition.path, tasks: moduleTasks,
+      });
+      return {
+        meta: pluginModule.meta,
+        async initialize() {
+          const loaded = await importPlugin({
+            ...services, pluginModule, options: definition.options,
+          });
+          loaded.plugin.moduleTasks = moduleTasks;
+          return loaded;
+        },
+      };
+    }));
 
-  for await (const pluginDefinition of pluginDefinitions) {
-    const { plugin, tasks, moduleTasks } = await loadConfiguredPlugin({
-      cwd,
-      outputDirectory,
-      pluginDefinition,
-      renderComponent,
-      renderComponentSync,
-      initLoadApi,
-      mode,
-    });
-
-    tasksToRun = tasksToRun.concat(moduleTasks, tasks);
-    addPluginDefinition(loadedPluginDefinitions, plugin);
+    // Keep registration and task order independent of completion order.
+    for (const { plugin, tasks } of await initializeGroup(group)) {
+      for (const task of plugin.moduleTasks ?? []) tasksToRun.push(task);
+      for (const task of tasks) tasksToRun.push(task);
+      addPluginDefinition(loadedPluginDefinitions, plugin);
+    }
   }
 
   return tasksToRun;
+}
+
+function* initializationGroups(definitions: PluginOptions[]) {
+  for (let start = 0; start < definitions.length;) {
+    let end = start + 1;
+    if (definitions[start].parallelInit) {
+      while (definitions[end]?.parallelInit) end++;
+    }
+    yield definitions.slice(start, end);
+    start = end;
+  }
+}
+
+type PluginInitializer = {
+  meta: Plugin["meta"];
+  initialize(): Promise<LoadedPlugin>;
+};
+
+async function initializeGroup(group: PluginInitializer[]) {
+  if (group.length === 1) return [await group[0].initialize()];
+  const pending = new Map<PluginInitializer, Promise<LoadedPlugin>>();
+  // Schedule in dependency order, waiting only for each plugin's prerequisites.
+  for (const layer of getDependencyLayers(group)) {
+    for (const entry of layer) {
+      const dependencies = group.filter(({ meta }) => entry.meta.dependsOn?.includes(meta.name));
+      const ready = Promise.all(dependencies.map((dep) => pending.get(dep)!));
+      pending.set(entry, ready.then(() => entry.initialize()));
+    }
+  }
+  return Promise.all(group.map((entry) => pending.get(entry)!));
 }
 
 function addInitialImportedPlugins(
@@ -179,47 +222,6 @@ function createPluginRenderers(
     });
 
   return { renderComponent, renderComponentSync };
-}
-
-async function loadConfiguredPlugin({
-  cwd,
-  outputDirectory,
-  pluginDefinition,
-  renderComponent,
-  renderComponentSync,
-  initLoadApi,
-  mode,
-}: {
-  cwd: string;
-  outputDirectory: string;
-  pluginDefinition: PluginOptions;
-  renderComponent: Render;
-  renderComponentSync: RenderSync;
-  initLoadApi: InitLoadApi;
-  mode: Mode;
-}) {
-  const moduleTasks: Tasks = [];
-  const loadedPlugin = await importPlugin({
-    cwd,
-    pluginModule:
-      pluginDefinition.module ||
-      (await loadPluginModule({
-        cwd,
-        initLoadApi,
-        path: pluginDefinition.path,
-        tasks: moduleTasks,
-      })),
-    options: pluginDefinition.options,
-    outputDirectory,
-    renderComponent,
-    renderComponentSync,
-    initLoadApi,
-    mode,
-  });
-
-  loadedPlugin.plugin.moduleTasks = moduleTasks;
-
-  return { ...loadedPlugin, moduleTasks };
 }
 
 function addPluginDefinition(
@@ -955,9 +957,9 @@ async function runLifecycleHooksInDependencyLayers<T>({
   return tasks;
 }
 
-function getDependencyLayers(plugins: PluginDefinition[]) {
+function getDependencyLayers<T extends Pick<PluginDefinition, "meta">>(plugins: T[]) {
   const remaining = [...plugins];
-  const layers: PluginDefinition[][] = [];
+  const layers: T[][] = [];
   const pluginNames = new Set(plugins.map(({ meta }) => meta.name));
 
   while (remaining.length) {

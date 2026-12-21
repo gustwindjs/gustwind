@@ -130,9 +130,13 @@ function withDependencyCache<T>(build: () => Promise<T>) {
 }
 
 async function hashDependencyTasks(cwd: string, tasks: DependencyTask[]) {
+  return hashNormalizedDependencyTasks(cwd, normalizeDependencyTasks(tasks, cwd));
+}
+
+async function hashNormalizedDependencyTasks(cwd: string, tasks: DependencyTask[]) {
   const hash = createHash("sha256");
 
-  for (const task of normalizeDependencyTasks(tasks, cwd)) {
+  for (const task of tasks) {
     const dependencyHash = await hashDependencyTask(cwd, task);
 
     if (!dependencyHash) {
@@ -193,7 +197,8 @@ async function hashRouteFingerprint(
     return null;
   }
 
-  const dependencyFingerprint = await hashDependencyTasks(cwd, dependencyTasks);
+  // Both freshly collected and persisted route tasks are already canonical.
+  const dependencyFingerprint = await hashNormalizedDependencyTasks(cwd, dependencyTasks);
 
   if (!dependencyFingerprint) {
     return null;
@@ -208,13 +213,10 @@ function normalizeDependencyTasks(
   tasks: BuildWorkerEvent[],
   cwd?: string,
 ): DependencyTask[] {
-  const seen = new Set<string>();
-
-  return tasks
-    .filter((task): task is DependencyTask =>
-      dependencyTaskTypes.has(task.type as never),
-    )
-    .map((task) => ({
+  const unique = new Map<string, DependencyTask>();
+  for (const task of tasks) {
+    if (!isDependencyTask(task)) continue;
+    const normalized = {
       ...task,
       payload: {
         ...task.payload,
@@ -222,18 +224,15 @@ function normalizeDependencyTasks(
           ? normalizeDependencyPath(cwd, task.payload.path)
           : task.payload.path,
       },
-    }))
-    .sort((a, b) => stableStringify(a).localeCompare(stableStringify(b)))
-    .filter((task) => {
-      const key = stableStringify(task);
+    };
+    const key = stableStringify(normalized);
+    if (!unique.has(key)) unique.set(key, normalized);
+  }
+  return [...unique].sort(([a], [b]) => a.localeCompare(b)).map(([, task]) => task);
+}
 
-      if (seen.has(key)) {
-        return false;
-      }
-
-      seen.add(key);
-      return true;
-    });
+function isDependencyTask(task: BuildWorkerEvent): task is DependencyTask {
+  return dependencyTaskTypes.has(task.type as DependencyTask["type"]);
 }
 
 async function outputsExist(
@@ -988,6 +987,7 @@ export {
   CACHE_MANIFEST_PATH,
   clearCachedOutputs,
   hashDependencyTasks,
+  hashNormalizedDependencyTasks,
   hashRouteFingerprint,
   normalizeDependencyTasks,
   outputsExist,

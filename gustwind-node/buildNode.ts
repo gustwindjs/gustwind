@@ -2,7 +2,6 @@ import * as path from "node:path";
 import { mkdir } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
 import {
-  applyMatchRoutes,
   applyPlugins,
   cleanUpPlugins,
   createSend,
@@ -18,7 +17,7 @@ import { createBuildBenchmark } from "../utilities/buildBenchmark.ts";
 import type { validateHtmlDirectory } from "../utilities/htmlValidation.ts";
 import {
   CACHE_MANIFEST_PATH,
-  hashDependencyTasks,
+  hashNormalizedDependencyTasks,
   normalizeDependencyTasks,
   readIncrementalBuildCache,
   removeDeletedRouteOutputs,
@@ -32,6 +31,7 @@ import { withModuleSources } from "../utilities/moduleSource.ts";
 import { runWithConcurrency } from "../utilities/concurrency.ts";
 import type {
   BuildDiagnostics,
+  MatchRoute,
   PluginOptions,
   Route,
   Tasks,
@@ -135,6 +135,7 @@ type ProcessBuildTaskOptions = Omit<
   RunBuildTasksOptions,
   "globalDependencyTasks" | "routeConcurrency" | "tasks"
 > & {
+  routeExists?: MatchRoute["exists"];
   reuseBeforeMatch: boolean;
   globalFingerprint: string | null;
   task: BuildTask;
@@ -144,6 +145,7 @@ type ProcessBuildTaskResult = {
   routeBuilt: boolean;
 };
 type BuildRouteOutputOptions = {
+  matchRoute: MatchRoute;
   cacheRoute: Route;
   benchmark?: ReturnType<typeof createBuildBenchmark>;
   buildDiagnostics?: BuildDiagnostics;
@@ -643,7 +645,7 @@ async function runBuildTasks({
 }: RunBuildTasksOptions) {
   const globalFingerprint = globalDependencyTasks
     ? await timeBuildPhase(benchmark, "globalDependencyHash", () =>
-      hashDependencyTasks(cwd, globalDependencyTasks)
+      hashNormalizedDependencyTasks(cwd, globalDependencyTasks)
     )
     : null;
   let cacheHits = 0;
@@ -651,6 +653,9 @@ async function runBuildTasks({
   // Multiple routers can disagree about expansion and first-match precedence.
   const routers = plugins.filter(({ api }) => api.getAllRoutes || api.matchRoute);
   const owner = routers.length === 1 ? routers[0] : undefined;
+  const routeExists = owner?.api.routeExists
+    ? (url: string) => owner.api.routeExists?.(url, owner.context)
+    : undefined;
 
   await runWithConcurrency(tasks, routeConcurrency, async (task) => {
     // Shared data-source promises may log reads on a different route.
@@ -671,6 +676,7 @@ async function runBuildTasks({
       outputDirectory,
       plugins,
       rendererDependencyInfo,
+      routeExists,
       router,
       task,
     });
@@ -704,6 +710,7 @@ async function processBuildTask({
   plugins,
   rendererDependencyInfo,
   reuseBeforeMatch,
+  routeExists,
   router,
   task,
 }: ProcessBuildTaskOptions): Promise<ProcessBuildTaskResult> {
@@ -733,6 +740,8 @@ async function processBuildTask({
   }
 
   const routeBuildInput = resolved ?? await match();
+  const matchRoute: MatchRoute = (url) => router.matchRoute(url, buildDiagnostics);
+  matchRoute.exists = routeExists;
   await buildRouteOutput({
     benchmark,
     buildDiagnostics,
@@ -742,6 +751,7 @@ async function processBuildTask({
     globalFingerprint,
     incrementalCacheEnabled,
     matchDependencyTasks: routeBuildInput.matchDependencyTasks,
+    matchRoute,
     matchedRoute: routeBuildInput.matchedRoute,
     nextIncrementalCacheRoutes,
     outputDirectory,
@@ -782,6 +792,7 @@ async function buildRouteOutput({
   globalFingerprint,
   incrementalCacheEnabled,
   matchDependencyTasks,
+  matchRoute,
   matchedRoute,
   nextIncrementalCacheRoutes,
   outputDirectory,
@@ -796,6 +807,7 @@ async function buildRouteOutput({
     () =>
       renderRoute({
         buildDiagnostics,
+        matchRoute,
         matchedRoute,
         plugins,
         url,
@@ -857,11 +869,13 @@ async function buildRouteOutput({
 
 async function renderRoute({
   buildDiagnostics,
+  matchRoute,
   matchedRoute,
   plugins,
   url,
 }: {
   buildDiagnostics?: BuildDiagnostics;
+  matchRoute: MatchRoute;
   matchedRoute: Route;
   plugins: BuildPlugins;
   url: string;
@@ -873,13 +887,7 @@ async function renderRoute({
         plugins,
         url,
         route: matchedRoute,
-        matchRoute(routeUrl: string) {
-          return applyMatchRoutes({
-            buildDiagnostics,
-            plugins,
-            url: routeUrl,
-          }) as Promise<Route | undefined>;
-        },
+        matchRoute,
       }),
     );
 

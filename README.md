@@ -64,7 +64,9 @@ Use `gustwind --build --progress` or `npm run build -- --progress` to print rout
 
 `npm run build` skips Pagefind indexing and Open Graph image generation. Use `npm run build:release` for deployment, browser tests, and previews that need search or social images. The OG plugin caches PNGs in `.gustwind/persistent-assets/og` by rendered SVG and Sharp versions. Clear this directory and run a full release build after changing system fonts.
 
-Independent `prepareBuild` and `finishBuild` hooks now also run in dependency layers, so global plugin work like asset preparation and release-only finishing steps can overlap when they do not depend on each other.
+Set `parallelInit: true` beside `path` on consecutive plugin definitions to import them together and initialize independent plugins concurrently. Within a group, each plugin waits for its `meta.dependsOn` prerequisites. Registration and task collection follow configuration order. Leave this flag off for plugins with order-sensitive module side effects or undeclared initialization dependencies. Independent `prepareBuild` and `finishBuild` hooks also run in dependency layers.
+
+During static builds with the config router, `matchRoute.exists?.(url)` checks the expanded routes without loading page data. It returns `true` or `false` for known static paths and `undefined` when a full lookup is needed. See `site/components/SiteLink.server.ts` for an example that falls back to `matchRoute(url)`.
 
 `--benchmark` defaults to a full rebuild. Add `--incremental` and run twice against the same output directory to measure reuse. The JSON includes `cacheHits` and `routesBuilt`. Unchanged local builds verify the compressed archive and skip rewriting it when every route is reused.
 

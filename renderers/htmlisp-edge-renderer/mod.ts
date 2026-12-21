@@ -1,4 +1,6 @@
-import { htmlispToHTML, htmlispToHTMLSync, raw } from "../../htmlisp/mod.ts";
+import { htmlispToHTML } from "../../htmlisp/htmlispToHTML.ts";
+import { htmlispToHTMLSync } from "../../htmlisp/htmlispToHTMLSync.ts";
+import { raw } from "../../htmlisp/utilities/rawHtml.ts";
 import { applyUtilities } from "../../htmlisp/utilities/applyUtilities.ts";
 import { defaultUtilities } from "../../htmlisp/defaultUtilities.ts";
 import type { Context, Utilities, Utility } from "../../types.ts";

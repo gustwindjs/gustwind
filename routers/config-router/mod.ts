@@ -1,5 +1,5 @@
 import * as path from "node:path";
-import { raw } from "../../htmlisp/mod.ts";
+import { raw } from "../../htmlisp/utilities/rawHtml.ts";
 import { expandRoutes } from "../utilities/expandRoutes.ts";
 import { flattenRoutes } from "../utilities/flattenRoutes.ts";
 import { matchRoute } from "../utilities/matchRoute.ts";
@@ -26,6 +26,7 @@ type ConfigRouterOptions = {
   emitAllRoutes: boolean;
 };
 type ConfigRouterContext = {
+  expandedRoutes?: Routes;
   dataSourceCache?: Map<string, Promise<unknown>>;
   routes: Routes;
   dataSources: DataSources;
@@ -82,6 +83,11 @@ const plugin: Plugin<ConfigRouterOptions, ConfigRouterContext> = {
       canReuseBeforeMatch: (url, context) =>
         reuseBeforeMatch === true && !context.dataSourceCache &&
         !context.dynamicRoutes.includes(trim(url, "/")),
+      routeExists: (url, context) => {
+        const key = trim(url, "/") || "/";
+        if (!context.expandedRoutes || context.dynamicRoutes.includes(key)) return undefined;
+        return Object.hasOwn(context.expandedRoutes, key) && Boolean(context.expandedRoutes[key].layout);
+      },
       matchRoute: (url: string, pluginContext, buildDiagnostics) =>
         matchConfigRoute(url, pluginContext, buildDiagnostics),
       onMessage: ({ message, pluginContext }) =>
@@ -125,6 +131,7 @@ async function getConfigRouterRoutes(
     routeConcurrency,
     withPluginDataSourceCache(pluginContext, buildDiagnostics),
   );
+  pluginContext.expandedRoutes = routes;
 
   return {
     routes,
@@ -250,12 +257,12 @@ async function handleConfigRouterFileChange(
     case "routes":
       return {
         send: [{ type: "reloadPage" as const, payload: undefined }],
-        pluginContext: { routes: await loadRoutes(services) },
+        pluginContext: { routes: await loadRoutes(services), expandedRoutes: undefined },
       };
     case "dataSources":
       return {
         send: [{ type: "reloadPage" as const, payload: undefined }],
-        pluginContext: { dataSources: await loadDataSources(services) },
+        pluginContext: { dataSources: await loadDataSources(services), expandedRoutes: undefined },
       };
     case "paths":
       return { send: [{ type: "reloadPage" as const, payload: undefined }] };

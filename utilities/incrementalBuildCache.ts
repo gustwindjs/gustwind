@@ -3,6 +3,7 @@ export {
   CACHE_MANIFEST_PATH,
   clearCachedOutputs,
   hashDependencyTasks,
+  hashNormalizedDependencyTasks,
   hashRouteFingerprint,
   normalizeDependencyTasks,
   outputsExist,

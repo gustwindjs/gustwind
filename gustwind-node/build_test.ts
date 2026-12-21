@@ -480,7 +480,14 @@ test("config router can reuse tracked inputs before matching and replay shared r
     await writeFile(path.join(cwd, "renderer.ts"), `
       export const plugin = {
         meta: { name: "renderer", description: "Test" },
-        init: () => ({ renderLayout: ({ route }) => "<p>" + route.context.message + "</p>" }),
+        init: () => ({
+          renderLayout({ route, matchRoute }) {
+            if (!matchRoute.exists("docs") || matchRoute.exists("/docs/missing/")) {
+              throw new Error("Incorrect expanded route lookup");
+            }
+            return "<p>" + route.context.message + "</p>";
+          },
+        }),
       };
     `);
     const build = (reuseBeforeMatch?: boolean) => buildNode({

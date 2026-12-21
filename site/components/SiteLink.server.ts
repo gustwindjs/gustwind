@@ -1,21 +1,18 @@
-import type { GlobalUtilities } from "../../types.ts";
+import type { MatchRoute } from "../../types.ts";
 
-const init: GlobalUtilities["init"] = function init({ matchRoute }) {
+function init({ matchRoute }: { matchRoute: MatchRoute }) {
   async function validateUrl(url: string) {
     if (!url) {
       return;
     }
 
-    // TODO: This would be a good spot to check the url doesn't 404
-    // To keep this fast, some kind of local, time-based cache would
-    // be good to have to avoid hitting the urls all the time.
     if (url.startsWith("http")) {
       return url;
     }
 
     const [urlRoot, anchor] = url.split("#");
 
-    if (await matchRoute(urlRoot)) {
+    if (matchRoute.exists?.(urlRoot) ?? await matchRoute(urlRoot)) {
       return urlRoot === "/"
         ? url
         : `/${urlRoot}${anchor ? "#" + anchor : "/"}`;
@@ -27,6 +24,6 @@ const init: GlobalUtilities["init"] = function init({ matchRoute }) {
   }
 
   return { validateUrl };
-};
+}
 
 export { init };

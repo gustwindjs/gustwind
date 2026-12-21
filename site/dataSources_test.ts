@@ -2,6 +2,23 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { raw } from "../htmlisp/mod.ts";
 import { init } from "./dataSources.ts";
+import { init as initSiteLink } from "./components/SiteLink.server.ts";
+
+test("SiteLink checks expanded routes without resolving their page data", async () => {
+  const resolved: string[] = [];
+  const matchRoute = Object.assign(async (url: string) => {
+    resolved.push(url);
+    return { layout: "Page" };
+  }, {
+    exists: (url: string) => url === "dynamic" ? undefined : url === "docs",
+  });
+  const { validateUrl } = initSiteLink({ matchRoute });
+  assert.equal(await validateUrl("docs#intro"), "/docs#intro");
+  await assert.rejects(validateUrl("docs/missing"), /Failed to find matching url/);
+  assert.deepEqual(resolved, []);
+  assert.equal(await validateUrl("dynamic"), "/dynamic/");
+  assert.deepEqual(resolved, ["dynamic"]);
+});
 
 test("site data sources reuse markdown file reads and headmatter parsing", async () => {
   const markdown = [

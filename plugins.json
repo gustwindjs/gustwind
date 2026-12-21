@@ -6,6 +6,7 @@
   "plugins": [
     {
       "path": "./routers/config-router/mod.ts",
+      "parallelInit": true,
       "options": {
         "dataSourcesPath": "./site/dataSources.ts",
         "reuseBeforeMatch": true,
@@ -15,12 +16,14 @@
     },
     {
       "path": "${PLUGINS_PATH}/meta/mod.ts",
+      "parallelInit": true,
       "options": {
         "inputPath": "./site/meta.json"
       }
     },
     {
       "path": "./renderers/htmlisp-renderer/mod.ts",
+      "parallelInit": true,
       "options": {
         "components": [
           { "path": "./site/components" },
@@ -31,6 +34,7 @@
     },
     {
       "path": "./plugins/copy/mod.ts",
+      "parallelInit": true,
       "options": {
         "inputPath": "./assets",
         "outputPath": "./assets"
@@ -38,6 +42,7 @@
     },
     {
       "path": "./plugins/script/mod.ts",
+      "parallelInit": true,
       "options": {
         "scriptsPath": ["./site/scripts"],
         "scripts": [
@@ -50,6 +55,7 @@
     },
     {
       "path": "./plugins/tailwind/mod.ts",
+      "parallelInit": true,
       "options": {
         "cssPath": "./site/tailwind.css",
         "setupPath": "./site/tailwindSetup.ts"

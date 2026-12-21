@@ -1,7 +1,7 @@
 import * as path from "node:path";
 import { fingerprint } from "../../utilities/buildCache.ts";
 import { cachedBinaryAsset } from "../../utilities/persistentAssetCache.ts";
-import { htmlispToHTML } from "../../htmlisp/mod.ts";
+import { htmlispToHTML } from "../../htmlisp/htmlispToHTML.ts";
 import type { Context, MatchRoute, Plugin, Send, Tasks } from "../../types.ts";
 
 const encoder = new TextEncoder();

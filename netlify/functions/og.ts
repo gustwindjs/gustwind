@@ -3,7 +3,7 @@ import { Buffer } from "node:buffer";
 import { promises as fs } from "node:fs";
 import sharp from "sharp";
 import type { Handler } from "@netlify/functions";
-import { htmlispToHTML } from "../../htmlisp/mod.ts";
+import { htmlispToHTML } from "../../htmlisp/htmlispToHTML.ts";
 
 // These paths have to be included at netlify.toml
 const metaPath = __dirname + "/../../site/meta.json";
