@@ -14,7 +14,9 @@ The Node development path intentionally favors a simpler Vite full-reload workfl
 
 ## Install
 
-Requires Node.js 24 or newer.
+For strict npm installs, use Node.js 24.15+ on the 24.x line or Node.js 26+.
+See the [proposed 1.x API contract](https://github.com/gustwindjs/gustwind/blob/main/PUBLIC_API.md)
+for the status of each entry point. The current release is still pre-1.0.
 
 ```bash
 npm install gustwind

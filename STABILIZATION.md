@@ -35,13 +35,11 @@ or link to it. Product decisions below are proposals until agreed.
 
 ## Public contracts
 
-- [ ] **S04 — Inventory the supported surface.** Reconcile the CLI, npm exports
-  in `scripts/build-npm-package.mjs`, declarations, plugin options and docs.
-  Classify each entry as stable, experimental or internal. Proposed stable core:
-  static builds, development preview, route configuration, data sources, core
-  plugins and HTMLisp. Decide separately on SSR, edge adapters, low-level AST
-  helpers, plugin bundling, remote caching and benchmark formats. Document runtime
-  requirements, deprecations, migration windows and what constitutes a breaking change.
+- [ ] **S04 — Inventory the supported surface.** The [1.x compatibility proposal](PUBLIC_API.md)
+  classifies the CLI, npm exports, types and plugin options. Checked 22 Gustwind
+  paths, the standalone HTMLisp entry and 33 CLI spellings. Declaration gaps
+  are listed for S05–S06. Remaining: agree on the stable scope, runtime support
+  and migration window, then finalize the contract.
 - [ ] **S05 — Verify the installed package and types.** Install packed tarballs
   outside the checkout. Compile a strict TypeScript consumer, import every
   supported subpath and run the installed CLI, Node API and a custom plugin.
