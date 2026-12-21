@@ -12,6 +12,7 @@ import { plugin as rendererPlugin } from "../renderers/htmlisp-renderer/mod.ts";
 import { plugin as edgeRendererPlugin } from "../renderers/htmlisp-edge-renderer/mod.ts";
 import { plugin as edgeRouterPlugin } from "../routers/edge-router/mod.ts";
 import { stopModuleBundler } from "../load-adapters/node.ts";
+import { createSend } from "../gustwind-utilities/plugins.ts";
 import type { GlobalUtilities, Route } from "../types.ts";
 import {
   createCloudflareManifestSource,
@@ -308,7 +309,7 @@ test("gustwind tailwind plugin reuses compiled css across cold plugin instances"
     });
 
     await firstApi.prepareContext?.({
-      send: async () => undefined,
+      send: createSend([]),
       route: { layout: "Home" },
       url: "/",
       pluginContext: {},
@@ -317,12 +318,12 @@ test("gustwind tailwind plugin reuses compiled css across cold plugin instances"
       markup: "<html><head></head><body></body></html>",
       context: {},
       route: { layout: "Home" },
-      send: async () => undefined,
+      send: createSend([]),
       url: "/",
       pluginContext: {},
     }))?.markup;
     const firstFinishTasks = await firstApi.finishBuild?.({
-      send: async () => undefined,
+      send: createSend([]),
       pluginContext: {},
     });
 
@@ -358,7 +359,7 @@ test("gustwind tailwind plugin reuses compiled css across cold plugin instances"
     });
 
     await secondApi.prepareContext?.({
-      send: async () => undefined,
+      send: createSend([]),
       route: { layout: "Home" },
       url: "/",
       pluginContext: {},
@@ -367,7 +368,7 @@ test("gustwind tailwind plugin reuses compiled css across cold plugin instances"
       markup: "<html><head></head><body></body></html>",
       context: {},
       route: { layout: "Home" },
-      send: async () => undefined,
+      send: createSend([]),
       url: "/",
       pluginContext: {},
     }))?.markup;
@@ -445,14 +446,14 @@ test("gustwind tailwind plugin invalidates persistent css when content files cha
     });
 
     await api.prepareContext?.({
-      send: async () => undefined,
+      send: createSend([]),
       route: { layout: "Home" },
       url: "/",
       pluginContext: {},
     });
 
     const finishTasks = await api.finishBuild?.({
-      send: async () => undefined,
+      send: createSend([]),
       pluginContext: {},
     });
 

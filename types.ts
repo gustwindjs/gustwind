@@ -1,4 +1,4 @@
-import type { Context, Element, RawHtml, Utilities } from "./htmlisp/types.ts";
+import type { Components, Context, Element, RawHtml, Utilities } from "./htmlisp/types.ts";
 type Utility = {
   utility: string;
   parameters?: (string | Utility)[];
@@ -249,14 +249,46 @@ type PluginApi<C = Context> = {
   onTasksRegistered?({ send, tasks }: { tasks: Tasks; send: Send }): void;
 };
 
-type Send = (
-  pluginName: string,
-  { type, payload }: SendMessageEvent,
-) => Promise<unknown> | unknown;
+// Applications can augment this interface with namespaced { payload, result } pairs.
+interface PluginMessages {}
+type CustomMessage = {
+  [K in keyof PluginMessages]: PluginMessages[K] extends { payload: infer P; result: unknown }
+    ? { type: K; payload: P } : never
+}[keyof PluginMessages];
+type SendMessageEvent = BuiltinMessage | CustomMessage;
+type BuiltinReplies = {
+  ping: boolean;
+  getStyleSetupPath: string;
+  getMeta: Meta;
+  getComponents: Components;
+  getRenderer: Components[string];
+  getRenderContext: {
+    components: Components;
+    componentUtilities: Record<string, Utilities>;
+    utilities: Utilities;
+  };
+  getComponentDependencyGraph: {
+    componentGraph: Record<string, {
+      dependencyTasks: Tasks;
+      directDependencies: string[];
+      transitiveDependencies: string[];
+      sourcePath: string;
+      utilitiesPath?: string;
+    }>;
+    globalDependencyTasks: Tasks;
+  };
+};
+type MessageResult<K extends SendMessageEvent["type"]> =
+  K extends keyof BuiltinReplies ? BuiltinReplies[K]
+    : K extends keyof PluginMessages ? PluginMessages[K] extends { result: infer R } ? R : never
+    : undefined;
+type Send = <N extends string, M extends SendMessageEvent>(
+  pluginName: N,
+  message: M,
+) => Promise<N extends "*" ? Exclude<MessageResult<M["type"]>, undefined>[]
+  : M["type"] extends "ping" ? boolean : MessageResult<M["type"]> | undefined>;
 
-// TODO: Compose this from plugin types
-// TODO: Model an accurate return type for each event (fixes plugins.ts a lot)
-type SendMessageEvent =
+type BuiltinMessage =
   | { type: "ping"; payload: undefined }
   | { type: "getStyleSetupPath"; payload: undefined }
   | { type: "getMeta"; payload: undefined }
@@ -447,10 +479,12 @@ export type {
   LoadedPlugin,
   MatchRoute,
   Meta,
+  MessageResult,
   Mode,
   ParentCategory,
   Plugin,
   PluginApi,
+  PluginMessages,
   PluginOptions,
   PluginParameters,
   PluginsDefinition,
@@ -464,6 +498,7 @@ export type {
   Routes,
   Scripts,
   Send,
+  SendMessageEvent,
   Tasks,
   Utilities,
   Utility,

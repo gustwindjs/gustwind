@@ -8,7 +8,7 @@ import type {
   ScriptPluginContext,
 } from "./types.ts";
 
-function prepareScriptContext({
+async function prepareScriptContext({
   builtEntryAssets,
   cwd,
   globalScripts,
@@ -39,7 +39,7 @@ function prepareScriptContext({
   }));
   const styles = getScriptStyles(scripts, builtEntryAssets);
 
-  registerDynamicScriptRoutes(scripts, send);
+  await registerDynamicScriptRoutes(scripts, send);
 
   // TODO: Add uniqueness check for global scripts to avoid injecting the same script multiple times
   // Global scripts don't need processing since they are in the right format already
@@ -117,20 +117,17 @@ function getScriptStyles(
   ).map((href) => ({ href, rel: "stylesheet" }));
 }
 
-function registerDynamicScriptRoutes(
+async function registerDynamicScriptRoutes(
   scripts: ScriptContextInput[],
   send: Send,
 ) {
-  scripts.forEach(({ name, src }) => {
-    if (src) {
-      return;
-    }
-
-    send("*", {
+  for (const { name, src } of scripts) {
+    if (src) continue;
+    await send("*", {
       type: "addDynamicRoute",
       payload: { path: name.replace(".ts", ".js") },
     });
-  });
+  }
 }
 
 function getDevScriptPath(scriptPath: string | undefined, cwd: string) {

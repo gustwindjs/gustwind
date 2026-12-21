@@ -22,16 +22,16 @@ const plugin: Plugin<{
           type: "copyAssets",
         });
 
-        files.forEach((f) =>
+        for (const f of files) {
           // TODO: Scope this to router plugins using prefixing (router-)
           // This needs a change at plugins.ts logic
-          send("*", {
+          await send("*", {
             type: "addDynamicRoute",
             payload: {
               path: path.join(outputPath, path.relative(path.join(cwd, inputPath), f.path)),
             },
-          })
-        );
+          });
+        }
       },
       finishBuild: () => [{
         type: "copyFiles",

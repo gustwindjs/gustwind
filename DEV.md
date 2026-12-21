@@ -55,6 +55,68 @@ Make sure you have a recent version of Node installed and then run `npm install 
 
 There's [a good overview of Netlify edge functions](https://docs.netlify.com/edge-functions/overview/) and [Netlify serverless functions](https://docs.netlify.com/functions/overview/). Also [the tutorial on how to generate OG images on the fly is handy](https://www.netlify.com/blog/dynamically-generate-open-graph-image-variants/).
 
+## Writing a plugin
+
+Import `Plugin` from `gustwind`. Export the plugin as `plugin` from your module
+and configure its path in `plugins.json`, or pass `{ module: plugin, options: {} }`
+in `buildNode`'s `pluginDefinitions`. For built-ins, use the `Options` type
+from the plugin's own import path, e.g. `import type { Options } from
+"gustwind/plugins/copy"` and check the options object with `satisfies Options`.
+
+This example adds a typed title lookup. Use a namespaced message name so the
+application and its plugins can share the declaration without collisions.
+
+```ts
+import type { MessageResult, Plugin } from "gustwind";
+
+declare module "gustwind" {
+  interface PluginMessages {
+    "site:title": { payload: { url: string }; result: string };
+  }
+}
+
+export const plugin: Plugin = {
+  meta: { name: "titles", description: "Page titles" },
+  init() {
+    return {
+      onMessage({ message }) {
+        if (message.type !== "site:title") return;
+        const result: MessageResult<"site:title"> =
+          message.payload.url === "/" ? "Installed site" : "";
+        return { result };
+      },
+    };
+  },
+};
+```
+
+In another plugin declare `dependsOn: ["titles"]`. Inside `renderLayout`
+use `const title = await send("titles", { type: "site:title", payload: { url } })`.
+The result is `string | undefined` because a handler may decline to answer.
+Sending the same message to `"*"` returns `string[]`. Use `MessageResult`
+to check handler results: TypeScript infers the caller's reply from the
+message declaration, but the dispatcher does not validate replies at runtime.
+Broadcast handlers can also return `send: [...]` for one additional round of
+notifications. The dispatcher waits for those handlers and ignores their
+returned messages and results. Await explicit `send` calls to propagate errors.
+
+The [installed consumer](scripts/installed-consumer.mts) exercises this pattern
+in a static build, server render and worker request using only npm imports.
+
+### Task ordering
+
+For static builds, `sendMessages` runs once in configuration order. Its returned
+tasks run before `prepareBuild` tasks, then router discovery tasks. These
+queues execute after discovery, so a discovery hook cannot read a file that a
+preparation task has yet to write. `beforeEachRender` collects per-route tasks
+in configuration order. Routes can execute concurrently; avoid writing the
+same file from different routes. `finishBuild` runs after routes. `afterWrite`
+runs after finish tasks and copied-file cleanup. For `prepareBuild`, `finishBuild`
+and `afterWrite`, batches follow dependency layers and then configuration order
+within each layer, regardless of which promise settles first. Each task array
+keeps its own order. SSR returns startup tasks followed by per-route tasks to
+the caller for execution.
+
 ## Plugin dependencies and messages
 
 Give each plugin a unique `meta.name`. Declare dependencies by that name:

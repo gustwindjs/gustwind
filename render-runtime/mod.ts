@@ -62,7 +62,7 @@ async function createRender(
     initialImportedPlugins: LoadedPlugin[];
   },
 ) {
-  const { plugins, router } = await importPlugins({
+  const { plugins, router, messageTasks } = await importPlugins({
     cwd,
     initialImportedPlugins,
     pluginDefinitions: [],
@@ -72,7 +72,7 @@ async function createRender(
   });
   const prepareTasks = await preparePlugins(plugins).catch((error) => failPlugins(plugins, error));
   const { tasks: initialTasks } = await router.getAllRoutes().catch((error) => failPlugins(plugins, error));
-  const startupTasks = prepareTasks.concat(initialTasks);
+  const startupTasks = messageTasks.concat(prepareTasks, initialTasks);
 
   return async function render(
     pathname: string,

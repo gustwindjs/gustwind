@@ -315,7 +315,7 @@ async function writeGustwindDeclarations(outDirectory) {
             ? createCloudflareWorkerDeclaration()
             : declaration === "scriptPlugin"
               ? createScriptPluginDeclaration()
-              : createPluginDeclaration(),
+              : createPluginDeclaration(out),
         ),
       ),
   );
@@ -338,11 +338,27 @@ function rewriteDeclarationImports(source, replacements) {
   )}\n`;
 }
 
-function createPluginDeclaration() {
+function createPluginDeclaration(out) {
+  const options = {
+    "plugins/htmlisp-renderer/mod": "{ components: { path: string; selection?: string[] }[]; globalUtilitiesPath: string }",
+    "plugins/htmlisp-edge-renderer/mod": "{ components: Components; componentUtilities: Record<string, GlobalUtilities | undefined>; globalUtilities: GlobalUtilities }",
+    "routers/config-router/mod": '{ dataSourcesPath: string; routesPath: string; emitAllRoutes: boolean | "compact"; memoizeDataSources?: boolean; reuseBeforeMatch?: boolean }',
+    "routers/edge-router/mod": "{ routes: Routes }",
+    "plugins/copy/mod": "{ inputPath: string; outputPath: string }",
+    "plugins/meta/mod": "{ inputPath?: string; meta?: Record<string, unknown> }",
+    "plugins/og/mod": "{ layout: string; output?: string; skipExtensions?: string[] }",
+    "plugins/pagefind/mod": "{ indexInDev: boolean; writeUiAssets?: boolean }",
+    "plugins/sitemap/mod": "{ routesOnly?: boolean; exclude?: string[]; excludeNoindex?: boolean }",
+    "plugins/stats/mod": "Record<string, never>",
+    "plugins/tailwind/mod": "{ cssPath: string; setupPath: string; stableCssPath?: string; cacheContent?: boolean }",
+  }[out];
+  if (!options) throw new Error(`Missing plugin options for ${out}`);
   return [
-    'import type { Plugin } from "../../types.js";',
+    'import type { Plugin, GlobalUtilities, Routes } from "../../types.js";',
+    'import type { Components } from "../../htmlisp/types.js";',
     "",
-    "export declare const plugin: Plugin<Record<string, unknown>, Record<string, unknown>>;",
+    `export type Options = ${options};`,
+    "export declare const plugin: Plugin<Options>;",
     "",
   ].join("\n");
 }
@@ -360,12 +376,13 @@ function createScriptPluginDeclaration() {
     "",
     "export type ScriptEntryAssets = Record<string, ScriptEntryAsset>;",
     "",
-    "export declare const plugin: Plugin<{",
+    "export type Options = {",
     "  cacheModules?: boolean;",
     "  scripts?: Scripts;",
     "  scriptAssets?: ScriptEntryAssets;",
     "  scriptsPath?: string[];",
-    "}, Record<string, unknown>>;",
+    "};",
+    "export declare const plugin: Plugin<Options>;",
     "",
   ].join("\n");
 }

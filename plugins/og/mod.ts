@@ -135,11 +135,8 @@ async function renderOgSvg(
 
   return await htmlispToHTML({
     htmlInput: layout,
-    // @ts-expect-error It would be better to type this somehow but this will do
     components,
-    // @ts-expect-error It would be better to type this somehow but this will do
     componentUtilities,
-    // @ts-expect-error It would be better to type this somehow but this will do
     utilities,
     context: {
       ...context,
@@ -162,12 +159,10 @@ async function loadRendererContext(
   matchRoute: MatchRoute,
   url: string,
 ) {
-  return toRecord(
-    await send("htmlisp-renderer-plugin", {
-      type: "getRenderContext",
-      payload: { matchRoute, url },
-    }),
-  );
+  return await send("htmlisp-renderer-plugin", {
+    type: "getRenderContext",
+    payload: { matchRoute, url },
+  }) ?? { components: {}, componentUtilities: {}, utilities: {} };
 }
 
 function shouldRenderOg(url: string, skipExtensions: string[]) {

@@ -4,6 +4,16 @@ import * as os from "node:os";
 import * as path from "node:path";
 import test from "node:test";
 import { buildSitemapXml, plugin } from "./mod.ts";
+import { createSend } from "../../gustwind-utilities/plugins.ts";
+
+const send = createSend([{
+  meta: { name: "gustwind-meta-plugin", description: "Test metadata" },
+  context: {}, tasks: [],
+  api: { onMessage({ message }) {
+    assert.deepEqual(message, { type: "getMeta", payload: undefined });
+    return { result: { url: "https://example.com" } };
+  } },
+}]);
 
 test("route sitemap uses stored robots flags without scanning the filesystem", async () => {
   const xml = await buildSitemapXml({
@@ -26,7 +36,7 @@ test("absolute sitemap output paths are independent of the working directory", a
   } as Parameters<typeof plugin.init>[0]);
   const tasks = await api.finishBuild?.({
     pluginContext: {},
-    send: async () => ({ url: "https://example.com" }),
+    send,
   });
   assert.match(JSON.stringify(tasks), /https:\/\/example.com\/about\//);
 });
@@ -43,12 +53,7 @@ test(`plugin declares metadata and writes sitemap output`, async () => {
   } as Parameters<typeof plugin.init>[0]);
   const tasks = await api.finishBuild?.({
     pluginContext: {},
-    send: async (pluginName: string, message: unknown) => {
-      assert.equal(pluginName, "gustwind-meta-plugin");
-      assert.deepEqual(message, { type: "getMeta", payload: undefined });
-
-      return { url: "https://example.com" };
-    },
+    send,
   });
 
   assert.deepEqual(plugin.meta, {

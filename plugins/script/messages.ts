@@ -53,12 +53,12 @@ async function handleScriptFileChangedMessage(
   };
 }
 
-function handleAddGlobalScriptsMessage(
+async function handleAddGlobalScriptsMessage(
   payload: ReceivedGlobalScript[],
   pluginContext: ScriptPluginContext,
   send: Send,
 ) {
-  payload.forEach(({ src: path }) => addScriptDynamicRoute(send, path));
+  for (const { src } of payload) await addScriptDynamicRoute(send, src);
 
   return {
     pluginContext: {
@@ -68,12 +68,12 @@ function handleAddGlobalScriptsMessage(
   };
 }
 
-function handleAddScriptsMessage(
+async function handleAddScriptsMessage(
   payload: ReceivedScript[],
   pluginContext: ScriptPluginContext,
   send: Send,
 ) {
-  payload.forEach(({ name: path }) => addScriptDynamicRoute(send, path));
+  for (const { name } of payload) await addScriptDynamicRoute(send, name);
 
   return {
     pluginContext: {
@@ -84,7 +84,7 @@ function handleAddScriptsMessage(
 
 function addScriptDynamicRoute(send: Send, path: string) {
   // TODO: Scope to router- instead
-  send("*", { type: "addDynamicRoute", payload: { path } });
+  return send("*", { type: "addDynamicRoute", payload: { path } });
 }
 
 export { handleScriptMessage };

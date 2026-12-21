@@ -5,6 +5,7 @@ import * as path from "node:path";
 import test from "node:test";
 import { initLoadApi } from "../../load-adapters/node.ts";
 import { plugin } from "./mod.ts";
+import { createSend } from "../../gustwind-utilities/plugins.ts";
 
 test("OG PNGs persist across plugin instances and follow the rendered SVG", async () => {
   const cwd = await mkdtemp(path.join(tmpdir(), "gustwind-og-"));
@@ -27,7 +28,10 @@ test("OG PNGs persist across plugin instances and follow the rendered SVG", asyn
     const tasks = await hooks.beforeEachRender({
       url: "/",
       context: { color },
-      send: async () => ({}),
+      send: createSend(["gustwind-meta-plugin", "htmlisp-renderer-plugin"].map((name) => ({
+        meta: { name, description: name }, context: {}, tasks: [],
+        api: { onMessage: () => ({ result: {} }) },
+      }))),
       matchRoute: async () => undefined,
       route: { layout: "Page" },
       pluginContext: {},

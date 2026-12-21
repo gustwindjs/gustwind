@@ -450,14 +450,14 @@ async function loadRuntime({
 }) {
   const resolvedPluginDefinitions =
     await resolvePluginDefinitions(pluginDefinitions);
-  const { plugins, router } = await importPlugins({
+  const { plugins, router, messageTasks } = await importPlugins({
     cwd,
     pluginDefinitions: resolvedPluginDefinitions,
     initLoadApi: initDevLoadApi,
     mode: "development",
     outputDirectory: "",
   });
-  const prepareTasks = await preparePlugins(plugins).catch((error) => failPlugins(plugins, error));
+  const prepareTasks = messageTasks.concat(await preparePlugins(plugins).catch((error) => failPlugins(plugins, error)));
   const { routes, tasks } = await router.getAllRoutes().catch((error) => failPlugins(plugins, error));
   const pathFs = await evaluateTasks(prepareTasks).catch((error) => failPlugins(plugins, error, routes));
 

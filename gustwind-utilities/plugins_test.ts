@@ -11,7 +11,7 @@ import {
   preparePlugins,
 } from "./plugins.ts";
 import type { PluginDefinition } from "./pluginsCore.ts";
-import type { Plugin, PluginOptions } from "../types.ts";
+import type { Plugin, PluginOptions, Tasks } from "../types.ts";
 import { initRender } from "../render-runtime/mod.ts";
 import { buildNode, initNodeRender } from "../gustwind-node/mod.ts";
 import { initLoadApi } from "../load-adapters/node.ts";
@@ -27,6 +27,59 @@ function fixture(name: string, init: Plugin["init"], dependsOn: string[] = []): 
   return { meta: { name, description: name, dependsOn }, init };
 }
 
+test("task batches follow dependencies then configuration order despite asynchronous completion", async () => {
+  const task = (name: string): Tasks => [{
+    type: "writeTextFile", payload: { outputDirectory: "", file: name, data: name },
+  }];
+  const names = (tasks: Tasks) => tasks.map(({ payload }) => "file" in payload && payload.file);
+  const plugin = (name: string, dependsOn: string[] = []) => fixture(name, () => {
+    async function batch() {
+      if (name === "first") await new Promise((resolve) => setImmediate(resolve));
+      return task(name);
+    }
+    return { prepareBuild: batch, finishBuild: batch, afterWrite: batch };
+  }, dependsOn);
+  const { plugins } = await configured([plugin("child", ["first"]), plugin("first"), plugin("last")]);
+  const expected = ["first", "last", "child"];
+  assert.deepEqual(names(await preparePlugins(plugins)), expected);
+  assert.deepEqual(names(await finishPlugins(plugins)), expected);
+  assert.deepEqual(names(await finishPlugins(plugins, undefined, "afterWrite")), expected);
+
+  const router = fixture("router", () => ({
+    sendMessages: () => task("message"),
+    prepareBuild: () => task("prepare"),
+    getAllRoutes: () => ({ routes: { "/": { layout: "Page" } }, tasks: task("router") }),
+    matchRoute: async () => ({ layout: "Page" }),
+    initPluginContext: () => ({ name: "before" }),
+    beforeEachRender: ({ pluginContext }) => task(String(pluginContext.name)),
+    afterEachRender: ({ pluginContext }) => ({ markup: String(pluginContext.name) }),
+  }));
+  const render = await initRender([[router, {}]]);
+  const { markup, tasks } = await render("/", {});
+  assert.equal(markup, "before");
+  assert.deepEqual(names(tasks), ["message", "prepare", "router", "before"]);
+});
+
+test("broadcast follow-ups receive context and send, with no recursive relay", async () => {
+  const seen: string[] = [];
+  const { plugins } = await configured([fixture("listener", () => ({
+    initPluginContext: () => ({ value: "ready" }),
+    async onMessage({ message, pluginContext, send }) {
+      seen.push(message.type);
+      if (message.type === "reloadPage") {
+        assert.equal(pluginContext.value, "updated");
+        assert.equal(await send("listener", { type: "ping", payload: undefined }), true);
+      }
+      return {
+        pluginContext: { value: "updated" },
+        send: [{ type: "reloadPage", payload: undefined }],
+      };
+    },
+  }))]);
+  await createSend(plugins)("*", { type: "getMeta", payload: undefined });
+  assert.deepEqual(seen, ["getMeta", "reloadPage"]);
+});
+
 test("route conflicts identify the URL and both providers during discovery and matching", async () => {
   const route = { layout: "Page" };
   const routers = ["one", "two"].map((name) => fixture(name, () => ({
@@ -34,7 +87,7 @@ test("route conflicts identify the URL and both providers during discovery and m
     matchRoute: async () => route,
   })));
   const { router } = await configured(routers);
-  await assert.rejects(router.getAllRoutes(), /collision.*\/docs.*two.*one/);
+  await assert.rejects(router.getAllRoutes(), /collision.*\/docs.*one.*two/);
   await assert.rejects(router.matchRoute("/dynamic"), /collision.*\/dynamic.*two.*one/);
   await assert.rejects(initRender(routers.map((plugin) => [plugin, {}])), /collision.*\/docs.*one.*two/);
   const mixed = await configured([

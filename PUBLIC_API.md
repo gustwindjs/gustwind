@@ -114,7 +114,8 @@ can return the documented tasks below without depending on the worker protocol.
   `Render`, `RenderSync`, `RenderRaw`, `RawHtml`, `Context`, `Props`,
   `Attributes`, `Utilities`, `Utility`, `GlobalUtilities`, `UtilityInitContext`.
 
-- Plugin messaging: `Send`, `sendMessages`, `onMessage`, `onTasksRegistered`
+- Plugin messaging: `Send`, `SendMessageEvent`, `MessageResult`, `PluginMessages`,
+  `sendMessages`, `onMessage`, `onTasksRegistered`
   and documented message names, payloads and replies. See
   [dependency and delivery rules](DEV.md#plugin-dependencies-and-messages).
 
@@ -125,7 +126,8 @@ The remaining read and worker tasks are internal.
 
 ### Packaged plugins and routers
 
-Each path below is relative to `gustwind/` and exports `plugin`. The label
+Each path below is relative to `gustwind/` and exports `plugin` and the
+TypeScript type `Options`. The label
 applies to the import and listed options unless a narrower exception follows.
 
 | Path | 1.x status | Options |
@@ -175,9 +177,9 @@ standalone releases need separate compatibility checks under S07.
    test:installed` checks the runtime export baseline and compiles a strict
    consumer. The two internal router and sitemap helpers exist at runtime
    only. Decide whether to remove them or document and type them.
-2. **S06:** most built-ins use generic option records. Type their options,
-   test the documented site configuration, and separate public task types
-   from internal worker events.
+2. **Plugin authors:** use the [plugin guide](DEV.md#writing-a-plugin)
+   and limit returned tasks to the public variants listed above. The current
+   `Tasks` declaration still includes internal worker events.
 3. **S07–S12:** test HTMLisp behavior, output equivalence and development
    recovery. Label experimental examples and publish the approved contract
    with the guides before the first candidate.

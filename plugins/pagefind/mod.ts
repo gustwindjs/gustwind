@@ -45,15 +45,15 @@ const plugin: Plugin<PagefindPluginOptions> = {
     }
 
     return {
-      sendMessages: ({ send }) => {
-        getEmittedFiles(developmentFiles, writeUiAssets).forEach(({ path: file }) =>
+      sendMessages: async ({ send }) => {
+        for (const { path: file } of getEmittedFiles(developmentFiles, writeUiAssets)) {
           // TODO: Scope this to router plugins using prefixing (router-)
           // This needs a change at plugins.ts logic
-          send("*", {
+          await send("*", {
             type: "addDynamicRoute",
             payload: { path: "pagefind/" + file },
-          })
-        );
+          });
+        }
       },
       finishBuild: mode === "development" ? indexOutput : undefined,
       afterWrite: mode === "production" ? indexOutput : undefined,

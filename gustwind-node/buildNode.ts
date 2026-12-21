@@ -447,7 +447,7 @@ async function loadBuildInputs({
       );
     }
   }
-  const { plugins, router } = await timeBuildPhase(benchmark, "importPlugins", () =>
+  const { plugins, router, messageTasks } = await timeBuildPhase(benchmark, "importPlugins", () =>
     importPlugins({
       cwd,
       pluginDefinitions,
@@ -460,9 +460,9 @@ async function loadBuildInputs({
     })
   );
   active.plugins = plugins;
-  const prepareTasks = await timeBuildPhase(benchmark, "preparePlugins", () =>
+  const prepareTasks = messageTasks.concat(await timeBuildPhase(benchmark, "preparePlugins", () =>
     preparePlugins(plugins)
-  );
+  ));
   const discover = () => router.getAllRoutes({ buildDiagnostics, routeConcurrency });
   // Discovery runs even for warm builds. Its file reads describe the index,
   // not every output. Route fingerprints cover the resulting items and uses.

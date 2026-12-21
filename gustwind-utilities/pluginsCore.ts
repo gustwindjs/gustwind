@@ -22,7 +22,11 @@ const DEBUG = isDebugEnabled();
 export type PluginDefinition = LoadedPlugin["plugin"];
 // Rendering uses legacy registration precedence. Broadcast replies follow the
 // original configuration, independent of registration and completion order.
-const broadcastOrder = new WeakMap<PluginDefinition[], PluginDefinition[]>();
+const configurationOrder = new WeakMap<PluginDefinition[], PluginDefinition[]>();
+
+function configured(plugins: PluginDefinition[]) {
+  return configurationOrder.get(plugins) ?? plugins;
+}
 type PluginRouter = {
   getAllRoutes(options?: {
     buildDiagnostics?: BuildDiagnostics;
@@ -51,6 +55,7 @@ async function importPlugins({
 }) {
   const loadedPluginDefinitions: PluginDefinition[] = [];
   let initialTasks: Tasks = [];
+  let messageTasks: Tasks;
 
   if (initialImportedPlugins) {
     initialTasks = addInitialImportedPlugins(
@@ -83,7 +88,7 @@ async function importPlugins({
       }
     }
     await applyOnTasksRegistered({ plugins: loadedPluginDefinitions, tasks: initialTasks });
-    await sendMessages(loadedPluginDefinitions);
+    messageTasks = await sendMessages(loadedPluginDefinitions);
   } catch (error) {
     return failPlugins(loadedPluginDefinitions, error);
   }
@@ -92,7 +97,7 @@ async function importPlugins({
   // routers or route definitions to aggregate everything together.
   router = createPluginRouter(loadedPluginDefinitions);
 
-  return { initialTasks, plugins: loadedPluginDefinitions, router };
+  return { initialTasks, messageTasks, plugins: loadedPluginDefinitions, router };
 }
 
 async function loadConfiguredPlugins({
@@ -151,7 +156,7 @@ async function loadConfiguredPlugins({
       configured.push(plugin);
     }
   }
-  broadcastOrder.set(loadedPluginDefinitions, configured);
+  configurationOrder.set(loadedPluginDefinitions, configured);
 
   return tasksToRun;
 }
@@ -417,17 +422,13 @@ async function initPluginApi(
 }
 
 async function sendMessages(plugins: PluginDefinition[]) {
-  const messageSenders = plugins
-    .map(({ api, context }) => [api.sendMessages, context])
-    .filter(Boolean);
   const send = createSend(plugins);
-
-  for await (const [sendMessagesFn, pluginContext] of messageSenders) {
-    if (sendMessagesFn) {
-      // @ts-expect-error It's not clear how to type context
-      await sendMessagesFn({ send, pluginContext });
-    }
+  const tasks: Tasks = [];
+  for (const { api, context } of configured(plugins)) {
+    const batch = await api.sendMessages?.({ send, pluginContext: context });
+    if (batch) tasks.push(...batch);
   }
+  return tasks;
 }
 
 async function preparePlugins(plugins: PluginDefinition[]) {
@@ -550,7 +551,7 @@ async function applyGetAllRoutes({
   let allRoutes: Record<string, Route> = {};
   let allTasks: Tasks = [];
 
-  for (const { api, context, meta } of plugins) {
+  for (const { api, context, meta } of configured(plugins)) {
     if (!api.getAllRoutes) continue;
     const { routes, tasks } = await api.getAllRoutes({ ...options, pluginContext: context });
     for (const key of Object.keys(routes)) {
@@ -647,14 +648,11 @@ async function applyBeforeEachRenders({
   url: string;
 }) {
   let tasks: Tasks = [];
-  const beforeEachRenders = plugins
-    .map(({ api }) => api.beforeEachRender)
-    .filter(Boolean);
-
-  for await (const beforeEachRender of beforeEachRenders) {
-    const tasksToAdd =
-      // @ts-expect-error We know beforeEachRender should be defined by now
-      await beforeEachRender({ context, matchRoute, route, send, url });
+  for (const { api, context: pluginContext } of configured(plugins)) {
+    if (!api.beforeEachRender) continue;
+    const tasksToAdd = await api.beforeEachRender({
+      context, matchRoute, route, send, url, pluginContext,
+    });
 
     if (tasksToAdd) {
       tasks = tasks.concat(tasksToAdd);
@@ -772,13 +770,10 @@ async function applyAfterEachRenders({
   send: Send;
   url: string;
 }) {
-  const afterEachRenders = plugins
-    .map(({ api }) => api.afterEachRender)
-    .filter(Boolean);
-  for await (const afterEachRender of afterEachRenders) {
-    // TODO: Later on this should be able to create new tasks to run
-    // @ts-expect-error We know afterEachRender should be defined by now
-    const { markup: updatedMarkup } = await afterEachRender({
+  for (const { api, context: pluginContext } of plugins) {
+    if (!api.afterEachRender) continue;
+    const { markup: updatedMarkup } = await api.afterEachRender({
+      pluginContext,
       context,
       markup,
       route,
@@ -792,14 +787,16 @@ async function applyAfterEachRenders({
   return markup;
 }
 
-function createSend(plugins: PluginDefinition[]) {
-  const send: Send = async (pluginName, message) => {
+function createSend(plugins: PluginDefinition[]): Send {
+  // The runtime dispatches by name; the public signature relates each event
+  // to its reply and distinguishes broadcast arrays from targeted results.
+  const send = (async (pluginName: string, message: Parameters<Send>[1]) => {
     if (pluginName === "*") {
-      return await sendToAllPlugins({ plugins: broadcastOrder.get(plugins) ?? plugins, message, send });
+      return await sendToAllPlugins({ plugins: configured(plugins), message, send });
     }
 
     return await sendToPlugin({ plugins, pluginName, message, send });
-  };
+  }) as Send;
 
   return send;
 }
@@ -825,9 +822,10 @@ async function sendToAllPlugins({
 
   DEBUG && console.log("Send to all, received from plugins", sends, results);
 
-  // TODO: What to do with sends triggered by messages? Maybe it would be
-  // better to drop support for this and handle it otherwise?
-  await relayBroadcastMessages({ plugins, messages: sends });
+  // Follow-up notifications are one hop only. Ignore their return messages.
+  await drainAll(sends.map((next) =>
+    drainAll(plugins.map((plugin) => notifyPlugin(plugin, next, send)))
+  ));
 
   return results;
 }
@@ -849,45 +847,9 @@ async function notifyPlugin(
     send,
   });
 
-  plugin.context = {
-    ...pluginContext,
-    ...payload?.pluginContext,
-  };
+  applyPluginContext(plugin, payload?.pluginContext);
 
   return payload;
-}
-
-async function relayBroadcastMessages({
-  plugins,
-  messages,
-}: {
-  plugins: PluginDefinition[];
-  messages: Parameters<Send>[1][];
-}) {
-  await drainAll(
-    messages.map((message) =>
-      drainAll(plugins.map((plugin) => relayMessage(plugin, message))),
-    ),
-  );
-}
-
-async function relayMessage(
-  plugin: PluginDefinition,
-  message: Parameters<Send>[1],
-) {
-  const { api } = plugin;
-
-  if (!api.onMessage) {
-    return;
-  }
-
-  // @ts-expect-error Preserve the legacy relayed message shape.
-  const payload = await api.onMessage({ message });
-
-  plugin.context = {
-    ...plugin.context,
-    ...payload?.pluginContext,
-  };
 }
 
 async function sendToPlugin({
@@ -948,6 +910,7 @@ function applyPluginContext(
   plugin: PluginDefinition,
   pluginContext: Context | undefined,
 ) {
+  if (!pluginContext) return;
   plugin.context = {
     ...plugin.context,
     ...pluginContext,
@@ -971,7 +934,7 @@ async function runLifecycleHooksInDependencyLayers<T>({
   let tasks: Tasks = [];
 
   // A plugin without this hook can still link two transitive dependencies.
-  for (const layer of getDependencyLayers(plugins)) {
+  for (const layer of getDependencyLayers(configured(plugins))) {
     const layerTasks = await drainAll(
       layer.map(async (plugin) => {
         const hook = getHook(plugin);
