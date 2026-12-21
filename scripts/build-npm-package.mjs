@@ -222,6 +222,7 @@ const targets = {
       bugs: rootPackage.bugs,
       homepage: rootPackage.homepage,
       keywords: ["templating", "html", "templating-engine"],
+      dependencies: { entities: rootPackage.dependencies.entities },
       engines: {
         node: ">=24",
       },
@@ -486,6 +487,10 @@ function createHtmlispDeclaration() {
     'import type { HtmlispToHTMLParameters, RawHtml } from "./types.js";',
     "",
     "export declare function htmlispToHTML(args: HtmlispToHTMLParameters): Promise<string>;",
+    "export declare function compile(template: string): {",
+    "  render(options?: Omit<HtmlispToHTMLParameters, 'htmlInput'>): Promise<string>;",
+    "  renderSync(options?: Omit<HtmlispToHTMLParameters, 'htmlInput'>): string;",
+    "};",
     "export declare function isRawHtml(value: unknown): value is RawHtml;",
     "export declare function raw(value: unknown): RawHtml;",
     "export declare function unwrapRawHtml(value: unknown): string;",

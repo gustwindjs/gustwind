@@ -31,6 +31,41 @@ async entry point if either can return a promise. Sync rendering throws when
 a utility or component returns a promise, including inside nested calls.
 Errors thrown by utilities propagate to the caller in both modes.
 
+## Repeated rendering
+
+The regular renderers cache parsed templates by source text. For a fixed
+template, `compile` also prepares bindings up front and keeps the tree for
+as long as you keep the returned object, even after cache eviction:
+
+```ts
+import { compile } from "htmlisp"; // or "gustwind/htmlisp"
+
+const link = compile('<a &href="url" &children="label"></a>');
+const options = {
+  context: { url: "/guide/", label: "A & B" },
+  renderOptions: { escapeByDefault: true },
+};
+link.renderSync(options); // <a href="/guide/">A &amp; B</a>
+await link.render(options); // same output, supports async utilities
+```
+
+Both methods take the usual options except `htmlInput`. Only the template
+is shared. Each invocation supplies its own context, components and hooks.
+Compilation checks bindings even inside hidden branches. Invalid binding
+syntax reports the attribute, tag, line and column. No code is generated.
+
+To use HTML character references in template text or literal attributes, set
+`renderOptions: { escapeByDefault: true, decodeTemplateEntities: true }`.
+For example `&nbsp;` becomes a nonbreaking space and `A&amp;B` renders as
+`A&amp;B`. Only semicolon-terminated references are decoded, once, after
+parsing. Bindings, context data and literal script/style text are unchanged.
+The option is off by default and has no effect when escaping is disabled.
+
+Run `npm run benchmark:htmlisp` in the repository to measure both paths.
+It reports median microseconds per render and heap change after forced
+garbage collection. Small negative heap changes can occur. Use the same
+Node version and machine when comparing revisions.
+
 ## Expressions
 
 If you understand how Lisp evaluation works, then you understand how Gustwind templating works. To give a concrete example, consider the component example below:

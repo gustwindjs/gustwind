@@ -22,6 +22,7 @@ type RawHtml = {
 };
 type HtmlispRenderOptions = {
   escapeByDefault?: boolean;
+  decodeTemplateEntities?: boolean;
   onComponentRender?(result: {
     componentName: string;
     durationMs: number;

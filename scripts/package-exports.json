@@ -15,11 +15,11 @@
   "gustwind/plugins/sitemap": "plugin",
   "gustwind/plugins/stats": "plugin",
   "gustwind/plugins/tailwind": "plugin",
-  "gustwind/htmlisp": "astToHTMLSync blocks cites doubles el element htmlispToHTML htmlispToHTMLSync isRawHtml lists parseBibtexCollection parseLatex raw refs singles unwrapRawHtml",
+  "gustwind/htmlisp": "astToHTMLSync blocks cites compile doubles el element htmlispToHTML htmlispToHTMLSync isRawHtml lists parseBibtexCollection parseLatex raw refs singles unwrapRawHtml",
   "gustwind/htmlisp/htmlispToHTMLSync": "htmlispToHTMLSync",
   "gustwind/htmlisp/utilities/astToHTMLSync": "astToHTMLSync",
   "gustwind/htmlisp/parsers/latex/parseLatex": "parseLatex",
   "gustwind/htmlisp/parsers/latex/parseBibtexCollection": "parseBibtexCollection",
   "gustwind/htmlisp/parsers/latex/defaultExpressions": "blocks cites doubles el element lists refs singles",
-  "htmlisp": "astToHTMLSync blocks cites doubles el element htmlispToHTML htmlispToHTMLSync isRawHtml lists parseBibtexCollection parseLatex raw refs singles unwrapRawHtml"
+  "htmlisp": "astToHTMLSync blocks cites compile doubles el element htmlispToHTML htmlispToHTMLSync isRawHtml lists parseBibtexCollection parseLatex raw refs singles unwrapRawHtml"
 }

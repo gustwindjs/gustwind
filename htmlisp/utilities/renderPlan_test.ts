@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { astToHTMLSync, htmlispToHTML, htmlispToHTMLSync } from "../mod.ts";
+import { astToHTMLSync, compile, htmlispToHTML, htmlispToHTMLSync } from "../mod.ts";
 
 test("static output is isolated by escape mode and component results stay dynamic", async () => {
   const htmlInput = '<div><span title="A&B">A&B</span><Label /></div>';
@@ -40,8 +40,40 @@ test("async bindings and siblings run concurrently and keep source order", async
 test("malformed bindings identify the attribute and source location", async () => {
   const options = { htmlInput: '<div>\n  <span\n    &children="bad value" />\n</div>' };
   const failure = /&children on <span> at line 3, column 5/;
+  assert.throws(() => compile(options.htmlInput), failure);
   assert.throws(() => htmlispToHTMLSync(options), failure);
   await assert.rejects(htmlispToHTML(options), failure);
+});
+
+test("compiled trees retain no invocation state across eviction or async calls", async () => {
+  const template = compile('<Note &label="(lookup)" />');
+  for (let i = 0; i < 600; i++) htmlispToHTMLSync({ htmlInput: `<p>${i}</p>` });
+  const components = { Note: '<em &children="label"></em>' };
+  const hooks: string[] = [];
+  assert.equal(template.renderSync({
+    components, utilities: {
+      lookup: () => "sync",
+      _onRenderStart: () => hooks.push("start"),
+      _onRenderEnd: () => hooks.push("end"),
+    },
+  }), "<em>sync</em>");
+  assert.deepEqual(hooks, ["start", "start", "end", "end"]);
+  const asyncOptions = (label: string) => ({ components, utilities: { lookup: async () => label } });
+  assert.throws(() => template.renderSync(asyncOptions("async")), /Promise/);
+  assert.deepEqual(await Promise.all(["a", "b"].map((s) => template.render(asyncOptions(s)))),
+    ["<em>a</em>", "<em>b</em>"]);
+});
+
+test("only template literals opt into entity decoding, before escaping", async () => {
+  const htmlInput = '<p title="A&amp;B">&nbsp;&#65;&lt;x&gt;<b &children="text" /></p><script>"&amp;"</script>';
+  const template = compile(htmlInput);
+  const context = { text: "&lt;user&gt;" };
+  const renderOptions = { escapeByDefault: true, decodeTemplateEntities: true };
+  const expected = '<p title="A&amp;B">\u00a0A&lt;x&gt;<b>&amp;lt;user&amp;gt;</b></p><script>"&amp;"</script>';
+  assert.equal(template.renderSync({ context, renderOptions }), expected);
+  assert.equal(await htmlispToHTML({ htmlInput, context, renderOptions }), expected);
+  assert.match(template.renderSync({ context, renderOptions: { escapeByDefault: true } }), /A&amp;amp;B/);
+  assert.match(await template.render({ context, renderOptions: { ...renderOptions, escapeByDefault: false } }), /&nbsp;&#65;/);
 });
 
 test("long text is not truncated at the former parser iteration limit", () => {

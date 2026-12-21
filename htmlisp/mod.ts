@@ -1,4 +1,5 @@
 import { htmlispToHTML } from "./htmlispToHTML.ts";
+export { compile } from "./compile.ts";
 import { htmlispToHTMLSync } from "./htmlispToHTMLSync.ts";
 import { parseBibtexCollection } from "./parsers/latex/parseBibtexCollection.ts";
 import { parseLatex } from "./parsers/latex/parseLatex.ts";

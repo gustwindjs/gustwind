@@ -4,7 +4,15 @@ import {
 } from "gustwind";
 import { plugin as router, type Options as RouterOptions } from "gustwind/routers/edge-router";
 import { createCloudflareWorker, initRender } from "gustwind/workers/cloudflare";
-import { htmlispToHTMLSync } from "htmlisp";
+import { compile, htmlispToHTMLSync } from "htmlisp";
+import { compile as compileBundled } from "gustwind/htmlisp";
+
+for (const prepare of [compile, compileBundled]) {
+  const template = prepare('<b &children="name" />');
+  const value: string = template.renderSync({ context: { name: "test" } });
+  const rendered: Promise<string> = template.render({ context: { name: "test" } });
+  if (value !== await rendered) throw new Error("Compiled renderer mismatch");
+}
 
 declare module "gustwind" {
   interface PluginMessages {
