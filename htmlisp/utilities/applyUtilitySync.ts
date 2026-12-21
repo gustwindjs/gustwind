@@ -31,13 +31,24 @@ function applyUtilitySync<
   const foundUtility = getUtility(utilities, value);
   const parameters = resolveUtilityParametersSync(value, utilities, context);
 
-  return foundUtility.apply(
+  const result = foundUtility.apply(
     context,
     unwrapUtilityArguments(parameters, value.utility),
   );
+  assertSyncResult(result, "Utility", value.utility);
+  return result;
 }
 
-export { applyUtilitySync };
+function assertSyncResult(value: unknown, kind: string, name: string) {
+  if (value != null && typeof (value as PromiseLike<unknown>).then === "function") {
+    // The operation has already started. Observe its rejection even though the
+    // synchronous caller gets a usage error immediately.
+    void Promise.resolve(value).catch(() => {});
+    throw new Error(`${kind} "${name}" returned a Promise in sync rendering`);
+  }
+}
+
+export { applyUtilitySync, assertSyncResult };
 
 function resolveNonUtilityValueSync(
   value: unknown,

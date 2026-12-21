@@ -15,6 +15,22 @@ I've listed the main features below:
 * Optional escaped-by-default output with explicit raw HTML
 * `eval` free - to support execution in environments without support for JavaScript `eval` the solution does not rely on `eval`
 
+## Compatibility
+
+The standalone `htmlisp` package and `gustwind/htmlisp` ship independently.
+Gustwind bundles its own copy. Installing another `htmlisp` version does not
+replace it. The two entry points built from the same revision must produce
+the same markup and errors for the examples below. For a site that uses both,
+check the exact versions in its lockfile when upgrading. The compatibility
+contract covers rendering and the raw HTML helpers. AST and LaTeX APIs remain
+experimental.
+
+`htmlispToHTML` returns a promise; `htmlispToHTMLSync` returns a string.
+With synchronous components and utilities, expect identical output. Use the
+async entry point if either can return a promise. Sync rendering throws when
+a utility or component returns a promise, including inside nested calls.
+Errors thrown by utilities propagate to the caller in both modes.
+
 ## Expressions
 
 If you understand how Lisp evaluation works, then you understand how Gustwind templating works. To give a concrete example, consider the component example below:
@@ -50,13 +66,23 @@ Shorthand lookup resolves in this order:
 2. `props`
 3. `context`
 
-That means `message` will read from local loop or `noop` scope first, then from component props, and finally from global rendering context.
+For each dotted path, lookup skips `null` and `undefined` and keeps `false`,
+zero and empty strings. `noop` can introduce a local binding. Loop items
+extend props. Use `(get props name)` or `(get context name)` to select a
+specific scope even when a local value shadows it.
+
+Nested utility calls are evaluated before the outer call, with arguments
+passed in written order. Use explicit lookups for data arguments, for example
+`(join (get props name) (get context name))`. A regular utility function can
+read `this.context`, `this.props` and `this.local`. Rendered children passed
+to a custom utility arrive as strings.
 
 The Lisp-style form remains fully supported and is still useful when you want utility calls or explicit lookups.
 
 ## Escaping And Raw HTML
 
-HTMLisp can now run in an escaped-by-default mode:
+Escaping is **off by default** in 0.x. When rendering untrusted text, enable
+`escapeByDefault` for text and attribute values:
 
 ```ts
 import { htmlispToHTML, raw } from "htmlisp";
@@ -86,7 +112,9 @@ or pass a raw value from TypeScript:
 raw("<strong>trusted</strong>");
 ```
 
-This keeps the dangerous path explicit while allowing normal strings to remain safe.
+`raw` marks a trusted string for direct output. It does not sanitize HTML.
+Escaping does not validate URL schemes or make arbitrary templates, script
+contents or function component code safe. Only use trusted templates.
 
 ## Iteration
 
@@ -124,7 +152,7 @@ If you want an explicit alias for the current loop item, use `as`:
 Alias behavior is additive:
 
 * object fields are still exposed directly for compatibility
-* `value` still points to the current item
+* `value` starts as the current item; an object field named `value` can override it
 * the alias points to the full current item
 
 That means both of the following remain valid:
@@ -154,7 +182,8 @@ Given there are times when you might want to remove a part of the DOM structure 
 </body>
 ```
 
-When `showToc` evaluates as `false`, `aside` element is removed completely from the structure.
+`&visibleIf` removes the entire element for `false`, `undefined` or a value
+with length zero (including `""` and `[]`). The number `0` stays visible.
 
 ## Fragment And Noop
 
@@ -214,7 +243,12 @@ There is a commenting syntax that allows documenting and gets removed through pr
 
 ## Components
 
-Within components, `props` field is available within the context. On a high level it is comparable to how React and other libraries work so that components can encapsulate specific functionality and may be reused across projects easily.
+With a component map, capitalized names such as `SiteLink` resolve by exact
+key. All-uppercase tags are excluded. A missing component raises an error.
+Literal attributes become props, evaluated bindings override literals, and
+named slots override props of the same name. Nested markup becomes `children`.
+String templates receive already rendered children as trusted markup to avoid
+double escaping; function components receive the rendered string.
 
 HTMLisp supports both string components and function components.
 
@@ -253,7 +287,7 @@ For helper components that need to pass through normal HTML attributes, use `&at
 
 Attribute map behavior is:
 
-* string values become escaped attributes
+* string values are escaped when `escapeByDefault` is enabled
 * `true` becomes a boolean attribute
 * `false`, `null`, and `undefined` are omitted
 * explicit attributes win over values coming from `&attrs`
@@ -269,7 +303,59 @@ To make it convenient to construct complex components that accept structures fro
 </BaseLayout>
 ```
 
-Internally slots map to `props`. The main benefit is that they allow expression of complex element structures without having to go through an attribute.
+Read a slot with `&children="(get props content)"` or the equivalent
+shorthand. A slot without a name raises an error. Iterating over a non-array
+or calling an unknown utility also raises an error. Sync calls throw; async
+calls reject. Error wording may change.
+
+## Executable examples
+
+Each `input` is the argument to either renderer. The package checks run these
+examples against both installed entry points and compare the exact output.
+
+<!-- htmlisp-examples -->
+```json
+[
+  {
+    "input": {
+      "htmlInput": "<noop name=\"local\"><p &children=\"name\"></p><p &children=\"(get props name)\"></p></noop>",
+      "props": { "name": "parent" },
+      "context": { "name": "site" }
+    },
+    "output": "<p>local</p><p>parent</p>"
+  },
+  {
+    "input": {
+      "htmlInput": "<ul &foreach=\"items as row\"><li &visibleIf=\"row.show\" &children=\"row.name\"></li></ul>",
+      "context": { "items": [{ "name": "A", "show": true }, { "name": "B", "show": false }] }
+    },
+    "output": "<ul><li>A</li></ul>"
+  },
+  {
+    "input": {
+      "htmlInput": "<Card title=\"News\"><slot name=\"body\"><b>Today</b></slot></Card>",
+      "components": { "Card": "<h2 &children=\"title\"></h2><main &children=\"body\"></main>" }
+    },
+    "output": "<h2>News</h2><main><b>Today</b></main>"
+  },
+  {
+    "input": {
+      "htmlInput": "<Button><span>A & B</span></Button>",
+      "components": { "Button": "<button &children=\"children\"></button>" },
+      "renderOptions": { "escapeByDefault": true }
+    },
+    "output": "<button><span>A &amp; B</span></button>"
+  },
+  {
+    "input": {
+      "htmlInput": "<p &children=\"html\"></p><p &children=\"(raw (get context html))\"></p>",
+      "context": { "html": "<i>Trusted</i>" },
+      "renderOptions": { "escapeByDefault": true }
+    },
+    "output": "<p>&lt;i&gt;Trusted&lt;/i&gt;</p><p><i>Trusted</i></p>"
+  }
+]
+```
 
 ## Playground
 

@@ -1,4 +1,5 @@
 import { parseExpressionsSync } from "./parseExpressionsSync.ts";
+import { assertSyncResult } from "./applyUtilitySync.ts";
 import { renderElement } from "./renderElement.ts";
 import type {
   Components,
@@ -235,11 +236,7 @@ function renderComponentSync(
     ? foundComponent(componentProps)
     : foundComponent;
 
-  if (renderedComponent instanceof Promise) {
-    throw new Error(
-      `Component "${tag.type}" returned a Promise in sync rendering`,
-    );
-  }
+  assertSyncResult(renderedComponent, "Component", tag.type);
 
   const rendered = renderContext.htmlispToHTML(createRenderComponentParameters(
     tag,

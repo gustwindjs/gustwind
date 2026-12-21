@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import baseline from "./package-exports.json" with { type: "json" };
@@ -54,6 +54,8 @@ try {
   node([path.join(root, "node_modules/@typescript/native/bin/tsc"), "--strict",
     "--module", "NodeNext", "--target", "ES2024", "--noEmit", "consumer.mts"]);
   node(["consumer.mts"]);
+  await copyFile(new URL("./htmlisp-conformance.mjs", import.meta.url), path.join(cwd, "htmlisp-conformance.mjs"));
+  console.log(node(["htmlisp-conformance.mjs"]).trim());
   assert.match(await readFile(path.join(cwd, "dist/index.html"), "utf8"), /Installed site/);
   const version = node([npm, "exec", "--offline", "--", "gustwind", "--version"]);
   assert.ok(version.includes(`gustwind@${packages[0].version}`), version);

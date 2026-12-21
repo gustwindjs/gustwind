@@ -31,14 +31,10 @@ async function applyUtility<
   const foundUtility = getUtility(utilities, value);
   const parameters = await resolveUtilityParameters(value, utilities, context);
 
-  try {
-    return foundUtility.apply(
-      context,
-      unwrapUtilityArguments(parameters, value.utility),
-    );
-  } catch (_error) {
-    console.error("Failed to apply", foundUtility, parameters);
-  }
+  return foundUtility.apply(
+    context,
+    unwrapUtilityArguments(parameters, value.utility),
+  );
 }
 
 export { applyUtility };

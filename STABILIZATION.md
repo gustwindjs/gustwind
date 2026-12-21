@@ -59,11 +59,12 @@ or link to it. Product decisions below are proposals until agreed.
   messages. `npm run test:installed` checks the built-in option types and
   compiles and runs a custom message provider and consumer outside the checkout.
   Local quality gate: 645 Node tests and seven browser tests passed.
-- [ ] **S07 — Specify HTMLisp.** Document expression scope, props, children,
-  slots, iteration, conditionals, utility arguments, escaping, trusted HTML
-  and errors. Run the examples as conformance tests for sync and async
-  rendering, noting intentional differences. Define compatibility between
-  standalone HTMLisp and the Gustwind exports.
+- [x] **S07 — Specify HTMLisp.** The [HTMLisp guide](htmlisp/README.md)
+  documents expression scope, props, children, slots, iteration, visibility,
+  utility arguments, escaping, trusted HTML, errors and package compatibility.
+  `npm run test:installed` runs the five executable examples and checks
+  utility, component and error behavior in both renderers of both tarballs.
+  `renderErrors_test.ts` covers nested async utilities and thrown errors.
 
 ## Build and development reliability
 
