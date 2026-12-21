@@ -17,7 +17,10 @@ the [public API inventory](PUBLIC_API.md).
 
 ## Getting started
 
-There is [a simple GitHub template](https://github.com/gustwindjs/gustwind-template) that has basic features set up. It renders the project readme as `index.html`, and you should expand/change the project to your liking.
+Use Node.js 24.15+ on the 24.x line or Node.js 26 LTS. Start with the
+[first site](examples/first-site/README.md), which uses the npm package and
+includes a minimal page, Markdown content and a production build with CSS,
+search, a sitemap and a social image. Gustwind is pre-1.0.
 
 ## Data flow
 

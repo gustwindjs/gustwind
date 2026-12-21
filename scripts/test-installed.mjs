@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import baseline from "./package-exports.json" with { type: "json" };
@@ -60,6 +60,20 @@ try {
   assert.match(await readFile(path.join(cwd, "dist/index.html"), "utf8"), /Installed site/);
   const version = node([npm, "exec", "--offline", "--", "gustwind", "--version"]);
   assert.ok(version.includes(`gustwind@${packages[0].version}`), version);
+  const example = path.join(cwd, "first-site");
+  await cp(path.join(root, "examples/first-site"), example, {
+    recursive: true, filter: (file) => !["node_modules", ".gustwind", "build"].includes(path.basename(file)),
+  });
+  const output = (file) => readFile(path.join(example, "build", file));
+  for (const mode of ["minimal", "markdown", "production"]) {
+    node(["build.mjs", mode], example);
+    assert.match(String(await output("index.html")), mode === "minimal" ? /Hello, Gustwind!/ : /<strong>Gustwind<\/strong>/);
+  }
+  assert.match(String(await output("index.html")), /id="search"/);
+  for (const file of ["assets/site.css", "assets/search.js", "og.png", "sitemap.xml",
+    "pagefind/pagefind.js", "pagefind/pagefind-ui.js", "pagefind/pagefind-ui.css"]) {
+    assert.ok((await output(file)).length, file);
+  }
   console.log(`Verified ${paths.length} installed entry points, strict types, CLI, build, SSR and worker.`);
 } finally {
   await rm(cwd, { recursive: true, force: true, maxRetries: 3 });

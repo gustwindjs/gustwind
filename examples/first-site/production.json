@@ -1,0 +1,7 @@
+{
+  "/": {
+    "layout": "Page",
+    "context": { "search": true },
+    "dataSources": { "body": { "operation": "article" } }
+  }
+}

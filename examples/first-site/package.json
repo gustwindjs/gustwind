@@ -1,0 +1,15 @@
+{
+  "name": "gustwind-first-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "minimal": "node build.mjs minimal",
+    "markdown": "node build.mjs markdown",
+    "build": "node build.mjs production",
+    "preview": "gustwind --serve --input build"
+  },
+  "dependencies": {
+    "gustwind": "^0.182.0",
+    "marked": "18.4.2"
+  }
+}

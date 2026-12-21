@@ -1,0 +1,15 @@
+<html lang="en">
+  <head>
+    <title>My first site</title>
+    <link rel="stylesheet" href="/assets/site.css" />
+  </head>
+  <body>
+    <main &children="(raw (get context body))"></main>
+    <div &visibleIf="search">
+      <link rel="stylesheet" href="/pagefind/pagefind-ui.css" />
+      <div id="search"></div>
+      <script src="/pagefind/pagefind-ui.js"></script>
+      <script src="/assets/search.js"></script>
+    </div>
+  </body>
+</html>

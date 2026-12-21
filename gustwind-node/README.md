@@ -23,6 +23,9 @@ for the status of each entry point. The current release is still pre-1.0.
 npm install gustwind
 ```
 
+Follow the [first site walkthrough](https://github.com/gustwindjs/gustwind/tree/main/examples/first-site)
+to build a page, render Markdown and preview a production site with search.
+
 ## Use
 
 Run the packaged CLI:

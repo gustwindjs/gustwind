@@ -94,11 +94,14 @@ or link to it. Product decisions below are proposals until agreed.
 
 ## Adoption and release candidate
 
-- [ ] **S12 — Test onboarding.** Reconcile the root and Node READMEs with the
-  stability policy. Maintain runnable examples for a minimal site, Markdown
-  content and a production site with styling, search, sitemap and social images.
-  Check that a new user can build and deploy from the guide in about 15 minutes.
-  Decide whether a starter CLI adds value over the existing template.
+- [x] **S12 — Test onboarding.** Both READMEs link to the [first site](examples/first-site/README.md).
+  Installed tests build minimal, Markdown and production variants with styling,
+  search, sitemap and social images. A fresh temporary npm install using the
+  published release, three builds, local static serving and a Chromium search
+  took about four seconds with a warm npm cache. This is a technical smoke
+  test; first-time reader time and external hosting were not measured.
+  Keep the copyable project instead of adding a starter command for now:
+  the old GitHub template at `53ccb44e` targets Deno and Gustwind 0.77.2.
 - [ ] **S13 — Validate real migrations.** Build Gustwind's own site and at
   least three external sites with the candidate. Suggested projects: Jster,
   SurviveJS, Sidewind and Future Frontend. Record the revisions, package
